@@ -1,0 +1,15 @@
+flask>=3.1
+requests>=2.32
+numpy>=2.0
+PyYAML>=6.0
+pypdf>=6.0
+python-docx>=1.1
+python-pptx>=1.0
+# Análisis de la evaluación (rag/analisis_tfm.py)
+pandas>=3.0
+matplotlib>=3.10
+# Pruebas
+pytest>=8.0
+# Opcional: OCR de PDF escaneados (además: apt install tesseract-ocr-spa poppler-utils)
+# pdf2image>=1.17
+# pytesseract>=0.3

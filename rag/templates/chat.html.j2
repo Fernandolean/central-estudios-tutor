@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat con mis apuntes</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f6f3ec; --surface: #ffffff; --surface-2: #f0ece0; --border: #ddd5c2;
+  --text: #1c2130; --text-dim: #5c6479; --accent: #a8631f; --accent-ink: #ffffff;
+  --accent-soft: #f1e0c4; --accent-soft-text: #7a4a15; --accent2: #1f7566;
+  --accent2-soft: #dcefe9; --shadow: 0 1px 2px rgba(30,24,10,.06), 0 8px 24px -12px rgba(30,24,10,.18);
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1420; --surface: #161d2c; --surface-2: #1b2334; --border: #2b3448;
+    --text: #e9ecf3; --text-dim: #94a0b8; --accent: #dda257; --accent-ink: #21150a;
+    --accent-soft: #3a2c18; --accent-soft-text: #f0c990; --accent2: #5fc4b0;
+    --accent2-soft: #16302c; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px -14px rgba(0,0,0,.6);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: var(--bg); color: var(--text); margin: 0;
+  font-family: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif; line-height: 1.55;
+}
+button { font-family: inherit; }
+
+/* ---------- estructura general: sidebar + columna principal ---------- */
+.app-shell { display: flex; height: 100vh; overflow: hidden; }
+
+.sidebar {
+  width: 268px; flex-shrink: 0; background: var(--surface-2); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; padding: 14px 10px;
+}
+.sidebar-top { display: flex; gap: 8px; margin-bottom: 12px; padding: 0 2px; }
+.btn-nueva-conv {
+  flex: 1; padding: 10px 12px; border-radius: var(--radius); border: none;
+  background: var(--accent); color: var(--accent-ink); font-weight: 600; cursor: pointer; font-size: 13px;
+}
+.lista-conv { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.conv-item {
+  display: flex; align-items: center; gap: 2px; padding: 9px 8px; border-radius: 10px;
+  cursor: pointer; font-size: 13px; color: var(--text-dim);
+}
+.conv-item:hover { background: var(--surface); }
+.conv-item.activa { background: var(--accent-soft); color: var(--accent-soft-text); font-weight: 600; }
+.conv-item .titulo { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-item .conv-btn {
+  opacity: 0; width: 22px; height: 22px; border: none; background: transparent; cursor: pointer;
+  border-radius: 6px; font-size: 12px; color: inherit; flex-shrink: 0;
+}
+.conv-item:hover .conv-btn { opacity: .8; }
+.conv-item .conv-btn:hover { opacity: 1 !important; background: rgba(0,0,0,.08); }
+.sidebar-vacio { color: var(--text-dim); font-size: 12.5px; text-align: center; padding: 24px 10px; }
+.sidebar-close { display: none; }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar { border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.topbar-left { display: flex; align-items: center; gap: 10px; }
+.sidebar-toggle {
+  display: none; border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
+  width: 32px; height: 32px; cursor: pointer; font-size: 15px; color: var(--text-dim);
+}
+.topbar .brand { font-weight: 700; font-size: 15px; }
+.topbar .brand .dot { color: var(--accent); }
+.topbar .sub { color: var(--text-dim); font-size: 13px; margin-left: 8px; }
+.topbar-right { display: flex; align-items: center; gap: 14px; }
+.topbar-right a { font-size: 13px; color: var(--accent); text-decoration: none; }
+.topbar-right a:hover { text-decoration: underline; }
+#modelo {
+  padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font-size: 12.5px; font-family: inherit; max-width: 260px;
+}
+
+.asignaturas-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 10px 24px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.asig-label { font-size: 12px; color: var(--text-dim); margin-right: 2px; }
+.asig-chip {
+  display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-dim); font-size: 12px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.asig-chip input { accent-color: var(--accent); }
+.asig-chip--activo { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+.chat-wrap { flex: 1; overflow-y: auto; max-width: 820px; width: 100%; margin: 0 auto; padding: 20px 16px; }
+.msg { margin-bottom: 18px; display: flex; }
+.msg.user { justify-content: flex-end; }
+.burbuja {
+  max-width: 80%; padding: 12px 16px; border-radius: var(--radius);
+  box-shadow: var(--shadow); font-size: 14px;
+}
+.msg.user .burbuja { background: var(--accent); color: var(--accent-ink); white-space: pre-wrap; }
+.msg.asistente .burbuja { background: var(--surface); border: 1px solid var(--border); }
+.msg.asistente .burbuja.cargando { color: var(--text-dim); font-style: italic; animation: chat-pulso 1.4s ease-in-out infinite; }
+@keyframes chat-pulso { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.burbuja p { margin: 0 0 9px 0; }
+.burbuja p:last-child { margin-bottom: 0; }
+.burbuja ul, .burbuja ol { margin: 2px 0 9px 0; padding-left: 20px; }
+.burbuja ul:last-child, .burbuja ol:last-child { margin-bottom: 0; }
+.burbuja li { margin-bottom: 4px; }
+.burbuja li:last-child { margin-bottom: 0; }
+.burbuja h5 { font-size: 13.5px; font-weight: 700; margin: 12px 0 6px 0; color: var(--accent); }
+.burbuja h5:first-child { margin-top: 0; }
+.msg.asistente .burbuja strong { color: var(--accent); font-weight: 700; }
+.burbuja code { font-size: 12.5px; background: var(--accent2-soft); padding: 1px 5px; border-radius: 4px; }
+
+.fuentes { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; }
+.fuente-chip {
+  font-size: 11px; font-family: "IBM Plex Mono", monospace; background: var(--accent2-soft);
+  color: var(--accent2); padding: 3px 8px; border-radius: 10px;
+  white-space: normal; overflow-wrap: anywhere; max-width: 100%;
+}
+
+.form-bar { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--bg); padding: 14px 16px; display: flex; justify-content: center; }
+.form-inner { max-width: 820px; width: 100%; display: flex; gap: 10px; }
+#pregunta {
+  flex: 1; padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 14px; font-family: inherit;
+  resize: none;
+}
+#pregunta:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#enviar {
+  padding: 0 20px; border-radius: var(--radius); border: none; background: var(--accent);
+  color: var(--accent-ink); font-weight: 600; cursor: pointer; font-size: 14px;
+}
+#enviar:disabled { opacity: .5; cursor: default; }
+.vacio { color: var(--text-dim); text-align: center; padding: 60px 20px; }
+
+@media (max-width: 760px) {
+  .sidebar-toggle { display: flex; align-items: center; justify-content: center; }
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 60; width: 78vw; max-width: 300px;
+    transform: translateX(-100%); transition: transform .2s ease; box-shadow: var(--shadow);
+  }
+  .sidebar.abierta { transform: translateX(0); }
+  .sidebar-close { display: block; margin-left: auto; border: none; background: transparent; font-size: 18px; color: var(--text-dim); cursor: pointer; }
+  .sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.32); z-index: 55; }
+  .sidebar-overlay.visible { display: block; }
+  #modelo { max-width: 140px; }
+  .topbar .sub { display: none; }
+}
+/* Modo tutor (agente, /api/agente) */
+.modo-tutor { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-dim); cursor: pointer; }
+.pasos { margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.paso-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--accent2-soft); color: var(--accent2); }
+.test { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.test-pregunta { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface-2); }
+.test-pregunta ol { margin: 6px 0 0 18px; }
+.test-pregunta details { margin-top: 6px; font-size: 13px; color: var(--text-dim); }
+.test-pregunta .correcta { color: var(--accent2); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="app-shell">
+
+  <div class="sidebar-overlay" id="sidebar-overlay"></div>
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-top">
+      <button class="btn-nueva-conv" id="btn-nueva-conv" type="button">+ Nueva conversación</button>
+      <button class="sidebar-close" id="btn-sidebar-close" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="lista-conv" id="lista-conv"></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="topbar-left">
+        <button class="sidebar-toggle" id="btn-sidebar-toggle" type="button" aria-label="Conversaciones">☰</button>
+        <span class="brand">Chat con mis apuntes <span class="dot">·</span> FARMACIA3</span>
+        <span class="sub">local, no sale de tu ordenador</span>
+      </div>
+      <div class="topbar-right">
+        <label class="modo-tutor" title="El tutor (agente) decide qué hacer: buscar en tus apuntes, generarte un test o listar tus documentos. Solo modelos locales; no usa el filtro de asignaturas."><input type="checkbox" id="modo-tutor"> 🧑‍🏫 Modo tutor</label>
+        <select id="modelo"></select>
+        <a href="/ayuda">❓ Ayuda</a>
+      </div>
+    </div>
+
+    <div class="asignaturas-bar" id="asignaturas-bar" aria-label="Filtrar por asignatura"></div>
+
+    <div class="chat-wrap" id="chat"></div>
+
+    <div class="form-bar">
+      <form class="form-inner" id="form">
+        <textarea id="pregunta" rows="1" placeholder="Pregunta algo..." autofocus></textarea>
+        <button type="submit" id="enviar">Enviar</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+const chat = document.getElementById('chat');
+const form = document.getElementById('form');
+const input = document.getElementById('pregunta');
+const btn = document.getElementById('enviar');
+const modeloSelect = document.getElementById('modelo');
+const listaConv = document.getElementById('lista-conv');
+const sidebar = document.getElementById('sidebar');
+const sidebarOverlay = document.getElementById('sidebar-overlay');
+
+// ---------------------------------------------------------------------
+// Modelo elegido: se lee de /api/modelos (fuente única compartida con el
+// panel lateral de Central de Estudio -- ver rag/app.py MODELOS_INFO) para
+// no tener la lista duplicada a mano en dos sitios.
+// ---------------------------------------------------------------------
+const MODELO_KEY = 'ragChatFullscreen.modelo.v1';
+async function cargarModelos() {
+  try {
+    const r = await fetch('/api/modelos');
+    const modelos = await r.json();
+    modeloSelect.innerHTML = modelos.map((m) =>
+      `<option value="${m.id}" title="${(m.aviso || '').replace(/"/g, '&quot;')}">${m.label}</option>`
+    ).join('');
+    const guardado = localStorage.getItem(MODELO_KEY);
+    if (guardado && modelos.some((m) => m.id === guardado)) modeloSelect.value = guardado;
+  } catch {
+    modeloSelect.innerHTML = '<option value="qwen3.5:9b">qwen3.5:9b</option>';
+  }
+}
+modeloSelect.addEventListener('change', () => {
+  try { localStorage.setItem(MODELO_KEY, modeloSelect.value); } catch {}
+});
+
+// ---------------------------------------------------------------------
+// Filtro por asignatura (GET /api/asignaturas, ver rag/app.py). Ninguna
+// marcada = buscar en todas; una o más marcadas = restringir la búsqueda
+// del RAG a esas carpetas. Persistencia en el localStorage de esta página
+// (origen propio, no comparte nada con el panel lateral).
+// ---------------------------------------------------------------------
+const asignaturasBar = document.getElementById('asignaturas-bar');
+const ASIGNATURAS_KEY = 'ragChatFullscreen.asignaturas.v1';
+let asignaturasSeleccion = new Set();
+try {
+  const guardadas = JSON.parse(localStorage.getItem(ASIGNATURAS_KEY) || '[]');
+  if (Array.isArray(guardadas)) asignaturasSeleccion = new Set(guardadas);
+} catch {}
+
+async function cargarAsignaturas() {
+  try {
+    const r = await fetch('/api/asignaturas');
+    const asignaturas = await r.json();
+    if (!Array.isArray(asignaturas) || !asignaturas.length) return;
+    asignaturasBar.innerHTML =
+      '<span class="asig-label">Buscar en:</span>' +
+      asignaturas.map((a) => {
+        const marcado = asignaturasSeleccion.has(a.folder);
+        return `<label class="asig-chip${marcado ? ' asig-chip--activo' : ''}">` +
+          `<input type="checkbox" value="${a.folder}" ${marcado ? 'checked' : ''}> ${a.emoji} ${a.name}` +
+          `</label>`;
+      }).join('');
+    asignaturasBar.querySelectorAll('input[type=checkbox]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) asignaturasSeleccion.add(cb.value);
+        else asignaturasSeleccion.delete(cb.value);
+        try { localStorage.setItem(ASIGNATURAS_KEY, JSON.stringify(Array.from(asignaturasSeleccion))); } catch {}
+        cb.closest('.asig-chip').classList.toggle('asig-chip--activo', cb.checked);
+      });
+    });
+  } catch {
+    // Sin lista todavía: el filtro simplemente no se pinta.
+  }
+}
+cargarAsignaturas();
+
+// ---------------------------------------------------------------------
+// Conversaciones guardadas (localStorage de esta página -- origen propio,
+// no comparte nada con el panel lateral de Central de Estudio).
+// ---------------------------------------------------------------------
+const LS_KEY = 'ragChatFullscreen.conversaciones.v1';
+
+function cargarEstado() {
+  try {
+    const datos = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    if (!Array.isArray(datos.conversaciones)) return { conversaciones: [], activaId: null };
+    return datos;
+  } catch { return { conversaciones: [], activaId: null }; }
+}
+function guardarEstado() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(estado)); } catch {}
+}
+let estado = cargarEstado();
+
+function nuevoId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function conversacionActiva() { return estado.conversaciones.find((c) => c.id === estado.activaId) || null; }
+
+function crearConversacion() {
+  const conv = { id: nuevoId(), titulo: 'Nueva conversación', tituloManual: false, mensajes: [], actualizado: Date.now() };
+  estado.conversaciones.unshift(conv);
+  estado.activaId = conv.id;
+  guardarEstado();
+  renderSidebar();
+  renderConversacion();
+}
+function seleccionarConversacion(id) {
+  estado.activaId = id;
+  guardarEstado();
+  renderSidebar();
+  renderConversacion();
+  cerrarSidebarMovil();
+}
+function renombrarConversacion(id) {
+  const conv = estado.conversaciones.find((c) => c.id === id);
+  if (!conv) return;
+  const nuevo = prompt('Nuevo nombre de la conversación:', conv.titulo);
+  if (nuevo && nuevo.trim()) {
+    conv.titulo = nuevo.trim();
+    conv.tituloManual = true;
+    guardarEstado();
+    renderSidebar();
+  }
+}
+function borrarConversacion(id) {
+  const conv = estado.conversaciones.find((c) => c.id === id);
+  if (!conv) return;
+  if (!confirm(`¿Borrar la conversación "${conv.titulo}"? No se puede deshacer.`)) return;
+  estado.conversaciones = estado.conversaciones.filter((c) => c.id !== id);
+  if (estado.activaId === id) estado.activaId = estado.conversaciones[0]?.id || null;
+  guardarEstado();
+  renderSidebar();
+  renderConversacion();
+}
+
+function renderSidebar() {
+  listaConv.innerHTML = '';
+  if (!estado.conversaciones.length) {
+    const vacio = document.createElement('div');
+    vacio.className = 'sidebar-vacio';
+    vacio.textContent = 'Todavía no hay conversaciones guardadas. Empieza escribiendo abajo.';
+    listaConv.appendChild(vacio);
+    return;
+  }
+  for (const conv of estado.conversaciones) {
+    const item = document.createElement('div');
+    item.className = 'conv-item' + (conv.id === estado.activaId ? ' activa' : '');
+    const titulo = document.createElement('span');
+    titulo.className = 'titulo';
+    titulo.textContent = conv.titulo;
+    item.appendChild(titulo);
+    const btnRen = document.createElement('button');
+    btnRen.className = 'conv-btn'; btnRen.type = 'button'; btnRen.textContent = '✎'; btnRen.title = 'Renombrar';
+    btnRen.addEventListener('click', (e) => { e.stopPropagation(); renombrarConversacion(conv.id); });
+    item.appendChild(btnRen);
+    const btnDel = document.createElement('button');
+    btnDel.className = 'conv-btn'; btnDel.type = 'button'; btnDel.textContent = '🗑'; btnDel.title = 'Borrar';
+    btnDel.addEventListener('click', (e) => { e.stopPropagation(); borrarConversacion(conv.id); });
+    item.appendChild(btnDel);
+    item.addEventListener('click', () => seleccionarConversacion(conv.id));
+    listaConv.appendChild(item);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Render de mensajes (markdown ligero, sin librería externa)
+// ---------------------------------------------------------------------
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function formatearInline(linea) {
+  return linea
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+function formatearMarkdownLigero(texto) {
+  const escapado = escapeHtml(texto);
+  const bloques = [];
+  let listaActual = null;
+  const cerrarLista = () => { if (listaActual) { bloques.push(listaActual); listaActual = null; } };
+  for (const linea of escapado.split('\n')) {
+    const mTitulo = linea.match(/^\s*(#{1,6})\s+(.*)/);
+    const mVineta = linea.match(/^\s*[-*]\s+(.*)/);
+    const mNumerada = linea.match(/^\s*\d+[.)]\s+(.*)/);
+    if (mTitulo) {
+      cerrarLista();
+      bloques.push({ tipo: 'h', texto: mTitulo[2] });
+    } else if (mVineta) {
+      if (!listaActual || listaActual.tipo !== 'ul') { cerrarLista(); listaActual = { tipo: 'ul', items: [] }; }
+      listaActual.items.push(mVineta[1]);
+    } else if (mNumerada) {
+      if (!listaActual || listaActual.tipo !== 'ol') { cerrarLista(); listaActual = { tipo: 'ol', items: [] }; }
+      listaActual.items.push(mNumerada[1]);
+    } else {
+      cerrarLista();
+      if (linea.trim()) bloques.push({ tipo: 'p', texto: linea });
+    }
+  }
+  cerrarLista();
+  return bloques.map((b) => {
+    if (b.tipo === 'h') return `<h5>${formatearInline(b.texto)}</h5>`;
+    if (b.tipo === 'ul') return `<ul>${b.items.map((i) => `<li>${formatearInline(i)}</li>`).join('')}</ul>`;
+    if (b.tipo === 'ol') return `<ol>${b.items.map((i) => `<li>${formatearInline(i)}</li>`).join('')}</ol>`;
+    return `<p>${formatearInline(b.texto)}</p>`;
+  }).join('');
+}
+
+function anadirMensaje(rol, texto) {
+  document.getElementById('vacio')?.remove();
+  const div = document.createElement('div');
+  div.className = 'msg ' + rol;
+  const burbuja = document.createElement('div');
+  burbuja.className = 'burbuja';
+  // El markdown ligero es para lo que genera el modelo -- lo que escribe el
+  // propio usuario se muestra tal cual (por si tiene asteriscos sueltos).
+  burbuja.textContent = texto;
+  div.appendChild(burbuja);
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return burbuja;
+}
+
+function anadirFuentes(burbuja, fuentes) {
+  if (!fuentes || !fuentes.length) return;
+  const cont = document.createElement('div');
+  cont.className = 'fuentes';
+  fuentes.forEach((f) => {
+    const chip = document.createElement('span');
+    chip.className = 'fuente-chip';
+    chip.textContent = f.nombre + (f.pagina ? ` (pág. ${f.pagina})` : '');
+    chip.title = f.asignatura + ' · similitud ' + f.score;
+    cont.appendChild(chip);
+  });
+  burbuja.appendChild(cont);
+}
+
+// ---------------------------------------------------------------------
+// Modo tutor: POST /api/agente (rag/agente.py). Sin streaming: llega la
+// respuesta entera con los pasos (herramientas usadas) y, si lo pidió, un test.
+// Todo se pinta con textContent: el texto viene del modelo y de los apuntes.
+// ---------------------------------------------------------------------
+const tutorCheck = document.getElementById('modo-tutor');
+const TUTOR_KEY = 'ragChatFullscreen.modoTutor.v1';
+// Hasta 4 llamadas al modelo de 300 s cada una en el peor caso (rag/agente.py)
+const TUTOR_TIMEOUT_MS = 5 * 60 * 1000;
+tutorCheck.checked = localStorage.getItem(TUTOR_KEY) === '1';
+tutorCheck.addEventListener('change', () => {
+  try { localStorage.setItem(TUTOR_KEY, tutorCheck.checked ? '1' : '0'); } catch {}
+});
+const NOMBRE_HERRAMIENTA = { buscar_apuntes: '🔎 Buscó', generar_test: '📝 Test', listar_documentos: '📚 Listó' };
+
+function anadirPasos(burbuja, pasos) {
+  if (!pasos || !pasos.length) return;
+  const cont = document.createElement('div');
+  cont.className = 'pasos';
+  pasos.forEach((p) => {
+    const chip = document.createElement('span');
+    chip.className = 'paso-chip';
+    const detalle = p.argumentos.consulta || p.argumentos.tema || p.argumentos.asignatura || '';
+    chip.textContent = (NOMBRE_HERRAMIENTA[p.herramienta] || p.herramienta) + (detalle ? ': ' + detalle : '');
+    cont.appendChild(chip);
+  });
+  burbuja.prepend(cont);
+}
+
+function anadirTest(burbuja, test) {
+  if (!test || !test.length) return;
+  const cont = document.createElement('div');
+  cont.className = 'test';
+  test.forEach((p, i) => {
+    const caja = document.createElement('div');
+    caja.className = 'test-pregunta';
+    const enunciado = document.createElement('strong');
+    enunciado.textContent = `${i + 1}. ${p.pregunta}`;
+    const lista = document.createElement('ol');
+    lista.type = 'A';
+    p.opciones.forEach((o) => { const li = document.createElement('li'); li.textContent = o; lista.appendChild(li); });
+    const solucion = document.createElement('details');
+    const resumen = document.createElement('summary');
+    resumen.textContent = 'Ver solución';
+    const correcta = document.createElement('div');
+    correcta.className = 'correcta';
+    correcta.textContent = `${'ABCD'[p.correcta]}) ${p.opciones[p.correcta]}`;
+    const explicacion = document.createElement('div');
+    explicacion.textContent = p.explicacion + (p.fuente ? ` (${p.fuente})` : '');
+    solucion.append(resumen, correcta, explicacion);
+    caja.append(enunciado, lista, solucion);
+    cont.appendChild(caja);
+  });
+  burbuja.appendChild(cont);
+}
+
+async function preguntarAlTutor(pregunta, burbuja) {
+  const r = await fetch('/api/agente', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pregunta, modelo: modeloSelect.value }),
+    signal: AbortSignal.timeout(TUTOR_TIMEOUT_MS),
+  });
+  const datos = await r.json();
+  if (!r.ok) throw new Error(datos.error || 'HTTP ' + r.status);
+  burbuja.classList.remove('cargando');
+  burbuja.innerHTML = formatearMarkdownLigero(datos.respuesta);
+  anadirPasos(burbuja, datos.pasos);
+  anadirTest(burbuja, datos.test);
+  anadirFuentes(burbuja, datos.fuentes);
+  return { rol: 'asistente', texto: datos.respuesta, fuentes: datos.fuentes, pasos: datos.pasos, test: datos.test, modelo: datos.modelo };
+}
+
+function renderConversacion() {
+  chat.innerHTML = '';
+  const conv = conversacionActiva();
+  if (!conv || !conv.mensajes.length) {
+    const vacio = document.createElement('div');
+    vacio.className = 'vacio';
+    vacio.id = 'vacio';
+    vacio.textContent = 'Pregunta lo que quieras sobre tus clases, apuntes, guías de estudio o transcripciones. Solo responde con lo que encuentre en tus documentos.';
+    chat.appendChild(vacio);
+    return;
+  }
+  for (const m of conv.mensajes) {
+    const burbuja = anadirMensaje(m.rol, m.rol === 'user' ? m.texto : '');
+    if (m.rol === 'asistente') {
+      burbuja.innerHTML = formatearMarkdownLigero(m.texto);
+      anadirPasos(burbuja, m.pasos);
+      anadirTest(burbuja, m.test);
+      anadirFuentes(burbuja, m.fuentes);
+    }
+  }
+  chat.scrollTop = chat.scrollHeight;
+}
+
+// ---------------------------------------------------------------------
+// Envío de pregunta con streaming (NDJSON de /api/chat_stream)
+// ---------------------------------------------------------------------
+let enviando = false;
+
+async function enviarPregunta(pregunta) {
+  let conv = conversacionActiva();
+  if (!conv) { crearConversacion(); conv = conversacionActiva(); }
+
+  conv.mensajes.push({ rol: 'user', texto: pregunta });
+  anadirMensaje('user', pregunta);
+
+  if (!conv.tituloManual) {
+    conv.titulo = pregunta.length > 42 ? pregunta.slice(0, 42) + '…' : pregunta;
+  }
+  conv.actualizado = Date.now();
+  guardarEstado();
+  renderSidebar();
+
+  const burbujaAsist = anadirMensaje('asistente', 'Buscando en tus apuntes...');
+  burbujaAsist.classList.add('cargando');
+
+  let textoAcumulado = '';
+  let fuentesRecibidas = [];
+  let modeloUsado = modeloSelect.value;
+  let primerTrozo = true;
+
+  if (tutorCheck.checked) {
+    burbujaAsist.textContent = 'El tutor está pensando qué hacer...';
+    try {
+      conv.mensajes.push(await preguntarAlTutor(pregunta, burbujaAsist));
+    } catch (err) {
+      burbujaAsist.classList.remove('cargando');
+      burbujaAsist.textContent = 'Error del tutor: ' + err.message;
+      conv.mensajes.push({ rol: 'asistente', texto: burbujaAsist.textContent, fuentes: [] });
+    } finally {
+      conv.actualizado = Date.now();
+      guardarEstado();
+      renderSidebar();
+    }
+    return;
+  }
+
+  try {
+    const r = await fetch('/api/chat_stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pregunta,
+        modelo: modeloSelect.value,
+        asignaturas: Array.from(asignaturasSeleccion),
+      }),
+    });
+    if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let salto;
+      while ((salto = buffer.indexOf('\n')) >= 0) {
+        const linea = buffer.slice(0, salto).trim();
+        buffer = buffer.slice(salto + 1);
+        if (!linea) continue;
+        const evento = JSON.parse(linea);
+        if (evento.tipo === 'fuentes') {
+          fuentesRecibidas = evento.fuentes || [];
+        } else if (evento.tipo === 'delta') {
+          if (primerTrozo) { burbujaAsist.classList.remove('cargando'); primerTrozo = false; }
+          textoAcumulado += evento.texto;
+          burbujaAsist.innerHTML = formatearMarkdownLigero(textoAcumulado);
+          chat.scrollTop = chat.scrollHeight;
+        } else if (evento.tipo === 'error') {
+          throw new Error(evento.mensaje || 'Error del servidor');
+        } else if (evento.tipo === 'fin') {
+          modeloUsado = evento.modelo || modeloUsado;
+        }
+      }
+    }
+
+    burbujaAsist.classList.remove('cargando');
+    anadirFuentes(burbujaAsist, fuentesRecibidas);
+    conv.mensajes.push({ rol: 'asistente', texto: textoAcumulado, fuentes: fuentesRecibidas, modelo: modeloUsado });
+  } catch (err) {
+    burbujaAsist.classList.remove('cargando');
+    const mensajeError = 'Error de conexión: ' + err.message;
+    burbujaAsist.textContent = textoAcumulado ? textoAcumulado + '\n\n[' + mensajeError + ']' : mensajeError;
+    conv.mensajes.push({ rol: 'asistente', texto: textoAcumulado || mensajeError, fuentes: fuentesRecibidas });
+  } finally {
+    conv.actualizado = Date.now();
+    guardarEstado();
+    renderSidebar();
+  }
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pregunta = input.value.trim();
+  if (!pregunta || enviando) return;
+  input.value = '';
+  input.style.height = 'auto';
+  enviando = true;
+  btn.disabled = true;
+  try {
+    await enviarPregunta(pregunta);
+  } finally {
+    enviando = false;
+    btn.disabled = false;
+    input.focus();
+  }
+});
+
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    form.requestSubmit();
+  }
+});
+input.addEventListener('input', () => {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+});
+
+// ---------------------------------------------------------------------
+// Sidebar móvil
+// ---------------------------------------------------------------------
+function abrirSidebarMovil() { sidebar.classList.add('abierta'); sidebarOverlay.classList.add('visible'); }
+function cerrarSidebarMovil() { sidebar.classList.remove('abierta'); sidebarOverlay.classList.remove('visible'); }
+document.getElementById('btn-sidebar-toggle').addEventListener('click', abrirSidebarMovil);
+document.getElementById('btn-sidebar-close').addEventListener('click', cerrarSidebarMovil);
+sidebarOverlay.addEventListener('click', cerrarSidebarMovil);
+
+document.getElementById('btn-nueva-conv').addEventListener('click', () => {
+  crearConversacion();
+  cerrarSidebarMovil();
+  input.focus();
+});
+
+// ---------------------------------------------------------------------
+// Arranque
+// ---------------------------------------------------------------------
+cargarModelos();
+renderSidebar();
+renderConversacion();
+</script>
+</body>
+</html>

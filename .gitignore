@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# Secretos (clave opcional de Azure OpenAI)
+.env
+# Datos generados: apuntes, índices, resultados y logs
+datos/
+logs/
+# Herramienta local de exportación (rutas del equipo del autor)
+_sincronizar.py

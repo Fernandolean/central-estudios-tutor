@@ -1,0 +1,27 @@
+# Configuración del tutor. Las rutas relativas se resuelven desde la raíz del repo.
+# La demo (python -m rag.demo_tfm) genera su propio config_demo.yaml a partir de este.
+
+rutas:
+  entrada: "datos/entrada"
+  salida: "datos/salida"          # progreso de los exámenes de repaso (herramienta mis_fallos)
+  extensiones_video: [".mp4", ".mkv", ".mov", ".avi"]
+
+ollama:
+  host: "http://localhost:11434"
+  ventana_contexto: 32768
+  ventana_contexto_max: 49152
+  temperatura: 0.2
+
+# Carpeta raíz de los apuntes: una subcarpeta por asignatura (PDF, DOCX, PPTX, TXT, MD).
+farmacia3:
+  raiz: "datos/apuntes"
+
+rag:
+  indice_path: "datos/rag_index"
+  modelo_embeddings: "bge-m3"
+  modelo_chat: "qwen3.5:9b"
+  tam_chunk: 1500        # caracteres por fragmento
+  solape_chunk: 200
+  top_k: 6
+  puerto_web: 5001
+  ventana_contexto_chat: 6144

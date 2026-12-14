@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayuda — Chat con mis apuntes</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --bg: #f6f3ec; --surface: #ffffff; --surface-2: #f0ece0; --border: #ddd5c2;
+  --text: #1c2130; --text-dim: #5c6479; --accent: #a8631f; --accent-soft: #f1e0c4;
+  --warn: #b8790a; --warn-soft: #fdf2e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1420; --surface: #161d2c; --surface-2: #1b2334; --border: #2b3448;
+    --text: #e9ecf3; --text-dim: #94a0b8; --accent: #dda257; --accent-soft: #3a2c18;
+    --warn: #f0c990; --warn-soft: #3a2c18;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--text); font-family: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  max-width: 760px; margin: 0 auto; padding: 40px 20px 80px; line-height: 1.6;
+}
+a.volver { color: var(--accent); text-decoration: none; font-size: 13px; }
+a.volver:hover { text-decoration: underline; }
+h1 { font-size: 24px; margin: 20px 0 6px; }
+h2 { font-size: 17px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin: 32px 0 12px; }
+h3 { font-size: 14.5px; margin: 16px 0 6px; }
+p, li { font-size: 14px; }
+code { background: var(--surface-2); padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+.comparativa { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+@media (max-width: 600px) { .comparativa { grid-template-columns: 1fr; } }
+.tarjeta { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.callout { background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 14px; font-size: 13px; }
+.badge { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 20px; background: var(--warn-soft); color: var(--warn); margin-left: 4px; }
+</style>
+</head>
+<body>
+<a class="volver" href="/">&larr; Volver al chat</a>
+<h1>💬 Chat con mis apuntes — ayuda</h1>
+<p>Estás viendo la vista a <strong>pantalla completa</strong>. Central de Estudio tiene además
+un panel lateral con el mismo chat, para preguntas rápidas sin salir del temario.</p>
+
+<h2>Panel lateral vs. pantalla completa</h2>
+<div class="comparativa">
+  <div class="tarjeta">
+    <h3>💬 Panel lateral (en Central de Estudio)</h3>
+    <p>Preguntas rápidas mientras miras un tema, sin salir de la página. Se cierra fácil y
+    el temario sigue debajo. Tiene el mismo desplegable de modelo.</p>
+  </div>
+  <div class="tarjeta">
+    <h3>⛶ Pantalla completa (esta vista)</h3>
+    <p>Sesiones de estudio más largas centradas solo en el chat, con más espacio para leer.
+    Misma calidad de respuesta -- mismo backend, mismos apuntes indexados. Aquí, y solo aquí,
+    la respuesta se ve escribirse palabra a palabra (streaming), y tienes una barra lateral
+    con tus conversaciones guardadas (crear, renombrar, borrar).</p>
+  </div>
+</div>
+<p class="callout">
+  Las dos vistas son páginas distintas del navegador (orígenes distintos), así que no
+  comparten historial entre sí -- las conversaciones que guardes aquí no aparecen en el
+  panel lateral, y viceversa (el panel, de momento, no guarda nada al cerrarse).
+</p>
+
+<h2>Cuándo se entera de apuntes nuevos</h2>
+<p><strong>Subir un archivo nuevo (o modificar uno) no hace que el chat lo vea
+automáticamente.</strong> Nada vigila tus carpetas en segundo plano para esto. Desde
+Central de Estudio (<code>CENTRAL_ESTUDIO/</code>):</p>
+<ol>
+  <li>Añade o cambia el archivo en la carpeta de su asignatura, como siempre.</li>
+  <li>Doble clic en <code>ACTUALIZAR_CHAT.cmd</code> -- solo procesa lo nuevo o cambiado,
+  el resto del índice no se toca.</li>
+  <li>Si el chat ya estaba encendido, apágalo y enciéndelo de nuevo
+  (<code>ENCENDER_CHAT.cmd</code>): el índice se carga una sola vez al arrancar.</li>
+</ol>
+<p class="callout">
+  Si borras un archivo, la próxima actualización también lo quita del índice -- el chat no
+  sigue citando un documento que ya no existe.
+</p>
+
+<h2>Filtrar por asignatura</h2>
+<p>Debajo de la barra superior hay una fila de chips, uno por asignatura (🧪 Química
+Farmacéutica, 🩸 Bioquímica Clínica, 💊 Farmacología, 📊 Metodología de la Investigación,
+🦠 Microbiología y Parasitología Clínica, ⚗️ Tecnología Farmacéutica). Está también en el
+panel lateral de Central de Estudio.</p>
+<ul>
+  <li><strong>Sin marcar ninguno</strong> (por defecto): busca en tus 6 asignaturas a la vez.</li>
+  <li><strong>Marcando uno o varios</strong>: restringe la búsqueda a esas asignaturas
+  concretas -- útil cuando dos asignaturas comparten un término y quieres la respuesta centrada
+  en una sola.</li>
+</ul>
+<p class="callout">
+  Si marcas una asignatura y el chat dice que no encuentra la información, puede que el tema
+  esté en otra: prueba a desmarcarla. Tu elección se guarda en este navegador y es independiente
+  de la que tengas elegida en el panel lateral.
+</p>
+
+<h2>Modelos disponibles</h2>
+<ul>
+  <li><strong>qwen3.5:9b</strong> -- el más rápido, recomendado.</li>
+  <li><strong>gemma4:12b</strong> -- algo más grande, sigue siendo rápido.</li>
+  <li><strong>gpt-oss:20b</strong> -- razona antes de responder, normal que tarde algo más.</li>
+  <li><strong>qwen3.6:35b-a3b-opt</strong> -- el más preciso, algo más lento que qwen3.5:9b.</li>
+</ul>
+
+<h2>Conversaciones guardadas</h2>
+<ul>
+  <li><strong>+ Nueva conversación</strong> -- empieza una en blanco. También se crea sola en
+  cuanto escribes tu primera pregunta si no tenías ninguna abierta.</li>
+  <li>El título se pone solo a partir de tu primera pregunta; puedes cambiarlo con ✎.</li>
+  <li>🗑 borra la conversación (pide confirmación, no se puede deshacer).</li>
+  <li>Se guardan en este navegador, en esta página (<code>http://127.0.0.1:5001</code>) -- si
+  usas otro navegador o borras los datos de navegación, se pierden. No se suben a ningún sitio.</li>
+</ul>
+
+<h2>Cómo citar las fuentes</h2>
+<p>Cada respuesta lleva, debajo, los documentos de donde salió la información. En un PDF, la
+cita incluye la página exacta (ej. <code>Tema7.pdf (pág. 3)</code>).</p>
+
+<h2>Si algo no funciona</h2>
+<ul>
+  <li>Sin respuesta o error de conexión -- el backend se apagó; vuelve a hacer doble clic en
+  <code>ENCENDER_CHAT.cmd</code> (dentro de <code>CENTRAL_ESTUDIO/</code>) y recarga esta página.</li>
+  <li>Respuesta muy lenta -- probablemente elegiste <code>qwen3.6:35b-a3b-opt</code>; prueba con <code>qwen3.5:9b</code>.</li>
+  <li>Dice que no encuentra algo que sabes que está en tus apuntes -- revisa si tienes marcado
+  algún chip de asignatura y prueba a desmarcarlo. Si no es eso, puede que ese archivo sea
+  nuevo y aún no se haya indexado: en <code>CENTRAL_ESTUDIO/</code>, doble clic en
+  <code>ACTUALIZAR_CHAT.cmd</code> y reinicia el chat.</li>
+</ul>
+</body>
+</html>
