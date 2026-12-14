@@ -1,0 +1,6 @@
+# El código se ejecuta en Linux (WSL): siempre LF, aunque se edite desde Windows.
+# Un run_overnight.sh con CRLF falla en bash ("$'\r': command not found").
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.onnx binary
