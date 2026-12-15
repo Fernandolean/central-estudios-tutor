@@ -149,7 +149,7 @@ sequenceDiagram
     A->>T: generar_podcast(asignatura, tema)
     T->>G: lanzar con argumentos en lista (sin shell)
     T-->>A: trabajo 20261214-…-podcast en cola
-    A-->>E: «Lo estoy preparando; pregúntame por su estado»
+    A-->>E: «Lo estoy preparando, pregúntame por su estado»
     Note over G: espera el candado de GPU (flock),<br/>genera y deja log + código de salida
     E->>A: «¿Cómo va mi pódcast?»
     A->>T: estado_trabajos()
