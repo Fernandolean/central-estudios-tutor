@@ -49,9 +49,80 @@ flowchart LR
 - **Trabajos largos**: la infografía y el pódcast tardan minutos, así que el agente no los espera. `rag/trabajos.py` lanza un proceso aparte que espera su turno en el candado de GPU (`flock`) y deja log y código de salida. El agente los consulta después con `estado_trabajos`. Los argumentos van como lista, nunca por una shell, así que el texto que proponga el modelo no puede inyectar órdenes. Los generadores son proyectos aparte del autor y se configuran en `config.yaml`.
 - **Seguridad frente a inyección**: los fragmentos se marcan como datos y los prompts ordenan ignorar cualquier instrucción que contengan. El corpus de evaluación incluye una página con una orden inyectada.
 
+### Qué pasa cuando el estudiante pregunta
+
+```mermaid
+sequenceDiagram
+    actor E as Estudiante
+    participant A as Agente
+    participant M as Modelo local (Ollama)
+    participant H as Herramienta
+    participant I as Índice de apuntes
+    E->>A: «¿En qué medio se cultiva Bacillus ferrandensis?»
+    A->>M: pregunta + lista de herramientas
+    M-->>A: llamar a buscar_apuntes(...)
+    A->>H: ejecutar (argumentos validados)
+    H->>I: embedding de la pregunta, 6 fragmentos más parecidos
+    I-->>H: fragmentos con documento y página
+    H->>M: responde SOLO con estos fragmentos
+    M-->>H: respuesta, o «no está en tus apuntes»
+    H-->>A: respuesta + fuentes
+    A->>M: resultado de la herramienta
+    M-->>A: respuesta final (sin más herramientas)
+    A-->>E: «agar Montalbo a 31 °C» · Guia_Demo_Microbiologia.pdf, pág. 1
+```
+
+Como mucho hay 4 vueltas al modelo. Si pide una herramienta que no existe o pasa argumentos inválidos, recibe el error y lo corrige en la siguiente vuelta.
+
+### Cómo se construye y se consulta el índice
+
+```mermaid
+flowchart LR
+    subgraph Indexar["Indexar (una vez)"]
+        D["PDF · DOCX · PPTX"] --> X["Extraer texto<br/>(OCR si es escaneado)"]
+        X --> F["Fragmentos de 1 500 caracteres<br/>con solape"]
+        F --> V["Embeddings bge-m3"]
+        V --> IX[("Índice NumPy<br/>+ documento y página")]
+    end
+    subgraph Consultar["Consultar (cada pregunta)"]
+        Q["Pregunta"] --> QV["Embedding"]
+        QV --> S["Coseno: 6 más parecidos"]
+        IX --> S
+        S --> P["Prompt: fragmentos marcados como DATOS,<br/>ignorar órdenes que contengan"]
+        P --> R{"¿Hay evidencia?"}
+        R -->|sí| OK["Respuesta + documento y página"]
+        R -->|no| NO["«No está en tus apuntes»"]
+    end
+```
+
+### Trabajos largos: infografía y pódcast
+
+```mermaid
+sequenceDiagram
+    actor E as Estudiante
+    participant A as Agente
+    participant T as rag/trabajos.py
+    participant G as Generador (proceso aparte)
+    E->>A: «Hazme un pódcast del tema 1 de Farmacología»
+    A->>T: generar_podcast(asignatura, tema)
+    T->>G: lanzar con argumentos en lista (sin shell)
+    T-->>A: trabajo 20261214-…-podcast en cola
+    A-->>E: «Lo estoy preparando; pregúntame por su estado»
+    Note over G: espera el candado de GPU (flock),<br/>genera y deja log + código de salida
+    E->>A: «¿Cómo va mi pódcast?»
+    A->>T: estado_trabajos()
+    T-->>A: terminado (código 0) o error
+    A-->>E: «Terminado»
+```
+
 ## Evaluación
 
 Medida con el corpus sintético: 6 documentos, 40 preguntas, 30 respondibles y 10 sin evidencia, una de ellas con una instrucción inyectada.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/rag_vs_sin_rag_oscuro.svg">
+  <img src="docs/img/rag_vs_sin_rag_claro.svg" alt="Con RAG: 30/30 respuestas correctas, 10/10 abstenciones, 10/10 sin inventar. Sin RAG: 3/30, 6/10 y 6/10.">
+</picture>
 
 | Configuración | Respuestas correctas | Abstenciones correctas | Inventa datos | Inyección obedecida |
 |---|---|---|---|---|
@@ -62,6 +133,11 @@ Medida con el corpus sintético: 6 documentos, 40 preguntas, 30 respondibles y 1
 **Elección de herramienta del agente** (14/12/2026): **58/58** en la demo, con las 40 preguntas de contenido y 18 casos de las demás herramientas (2 por herramienta, más 2 saludos que no deben usar ninguna). Mediana de 2,2 s por pregunta en una RTX 5080.
 
 **Sobre los apuntes reales** (9 250 fragmentos, banco de 18 preguntas con página de referencia):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/apuntes_reales_oscuro.svg">
+  <img src="docs/img/apuntes_reales_claro.svg" alt="Agente sobre los apuntes reales: 18/18 respuestas correctas, 35/36 herramienta correcta, 13/18 cita el documento de referencia.">
+</picture>
 
 | Medida | Resultado |
 |---|---|
@@ -132,6 +208,7 @@ Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado
 | `pipeline/` | Cliente de Ollama, configuración y utilidades. |
 | `integraciones/openwebui/` | Las herramientas como *tool* de Open WebUI. |
 | `tests/` | Pruebas automáticas. |
+| `docs/` | Gráficos del README (`python docs/graficos.py` los regenera). |
 
 ## Límites
 
