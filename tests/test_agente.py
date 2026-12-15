@@ -126,6 +126,46 @@ def test_mis_fallos_lista_las_pendientes_y_filtra(tmp_path, monkeypatch):
     assert "No hay registro" in _tutor(ModeloFalso()).mis_fallos()
 
 
+def test_consultar_progreso_por_asignatura(tmp_path, monkeypatch):
+    from visor.examen import CAJA_DOMINADA, pregunta_id
+    clases = [{"slug": "c1", "titulo": "Clase 1", "extra": {"asignatura": "03_Farmacología", "sadeca": False, "visto": True}},
+              {"slug": "c2", "titulo": "Clase 2", "extra": {"asignatura": "03_Farmacología", "sadeca": False}}]
+    monkeypatch.setattr("rag.agente.listar_clases", lambda salida: clases)
+    (tmp_path / "c1").mkdir()
+    textos = ["¿Dominada?", "¿En repaso?", "¿Sin practicar?", "¿A la primera?"]
+    (tmp_path / "c1" / "repaso.json").write_text(json.dumps({"preguntas": [
+        {"pregunta": t, "opciones": ["a", "b"], "correcta": 0} for t in textos]}), encoding="utf-8")
+    (tmp_path / "progreso.json").write_text(json.dumps({
+        "preguntas": {pregunta_id("c1", textos[0]): {"caja": CAJA_DOMINADA, "proxima": None},
+                      pregunta_id("c1", textos[1]): {"caja": 1, "proxima": "2999-01-01"},
+                      pregunta_id("c1", textos[3]): {"caja": 0, "proxima": None, "aciertos": 1}},
+        "examenes": [{"fecha": "2026-12-01", "asignatura": "03_Farmacología", "n": 10, "aciertos": 7}]}),
+        encoding="utf-8")
+    texto = Tutor(_indice(), {**CFG, "rutas": {"salida": str(tmp_path)}}).ejecutar("consultar_progreso",
+                                                                                 {"asignatura": "farmacología"})
+    assert "1/2 clases vistas" in texto
+    assert "4 preguntas de repaso: 1 dominadas, 1 acertadas a la primera, 1 en repaso, 1 sin practicar" in texto
+    assert "acertó el 70%" in texto
+
+
+def test_infografia_y_podcast_se_lanzan_en_segundo_plano(tmp_path):
+    import time
+    cfg = {**CFG, "trabajos": {"dir": str(tmp_path), "candado": str(tmp_path / "gpu.lock"),
+                               "infografia": {"comando": ["echo", "ficha de {tema}"]}}}
+    tutor = Tutor(_indice(), cfg)
+    assert "no está disponible" in tutor.ejecutar("generar_podcast", {"asignatura": "Farmacología", "tema": "x"})
+    assert "no válidos" in tutor.ejecutar("generar_infografia", {"asignatura": "", "tema": "x"})
+    # el tema llega como argumento, no por una shell: ni se ejecuta ni rompe el comando
+    aviso = tutor.ejecutar("generar_infografia", {"asignatura": "Farmacología", "tema": "Tema 1; rm -rf ~"})
+    assert "segundo plano" in aviso
+    for _ in range(50):
+        if "terminado" in tutor.estado_trabajos():
+            break
+        time.sleep(0.1)
+    estado = tutor.estado_trabajos()
+    assert "terminado" in estado and "ficha de Tema 1; rm -rf ~" in estado
+
+
 def test_listar_documentos_por_asignatura():
     tutor = _tutor(ModeloFalso())
     assert "farma.pdf" in tutor.listar_documentos("03_Farmacología")

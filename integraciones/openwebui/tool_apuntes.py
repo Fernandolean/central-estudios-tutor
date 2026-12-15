@@ -1,7 +1,7 @@
 """
 title: Apuntes de Farmacia
-description: Busca en los apuntes de FARMACIA3, lista las preguntas falladas y crea simulacros tipo test. Llama al servicio RAG local (video-rag, puerto 5001).
-version: 1.0
+description: Busca en los apuntes de FARMACIA3, fallos y progreso, simulacros tipo test, e infografías y pódcast en segundo plano. Llama al servicio RAG local (video-rag, puerto 5001).
+version: 1.1
 """
 
 # Herramienta de Open WebUI (FerChatIA). La lógica vive en
@@ -75,3 +75,33 @@ class Tools:
         if r.get("test") and __event_emitter__:
             await __event_emitter__({"type": "message", "data": {"content": _test_markdown(r["test"])}})
         return r["resultado"]
+
+    async def consultar_progreso(self, asignatura: str = "") -> str:
+        """
+        Cómo lleva el estudio el estudiante: clases vistas, preguntas de repaso dominadas, en repaso y sin practicar, y resultados de los últimos exámenes, por asignatura.
+        :param asignatura: Asignatura opcional. Vacío para todas.
+        """
+        argumentos = {"asignatura": asignatura} if asignatura else {}
+        return (await _herramienta("consultar_progreso", argumentos))["resultado"]
+
+    async def generar_infografia(self, asignatura: str, tema: str) -> str:
+        """
+        Genera en segundo plano una infografía (ficha visual con fuentes y revisión automática) de un tema del temario. Tarda unos minutos y queda en la biblioteca de infografías.
+        :param asignatura: Asignatura, por ejemplo Farmacología.
+        :param tema: Tema del temario, por ejemplo «Tema 3» o su título.
+        """
+        return (await _herramienta("generar_infografia", {"asignatura": asignatura, "tema": tema}))["resultado"]
+
+    async def generar_podcast(self, asignatura: str, tema: str) -> str:
+        """
+        Genera en segundo plano un pódcast de repaso a dos voces (profesor y alumno) sobre un tema del temario. Tarda bastante (20-40 minutos).
+        :param asignatura: Asignatura, por ejemplo Farmacología.
+        :param tema: Tema del temario o su título.
+        """
+        return (await _herramienta("generar_podcast", {"asignatura": asignatura, "tema": tema}))["resultado"]
+
+    async def estado_trabajos(self) -> str:
+        """
+        Estado de las infografías y pódcast pedidos: en marcha, terminados o con error.
+        """
+        return (await _herramienta("estado_trabajos", {}))["resultado"]

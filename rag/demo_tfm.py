@@ -248,6 +248,7 @@ def escribir_config(salida: Path) -> Path:
     cfg["farmacia3"]["raiz"] = str(salida / "corpus_demo")
     cfg["rag"]["indice_path"] = str(salida / "indice_demo")
     cfg["rag"]["puerto_web"] = PUERTO_DEMO  # el servicio real (video-rag) ya ocupa el 5001
+    cfg.pop("trabajos", None)  # la demo no lanza infografías ni pódcast sobre la biblioteca real
     ruta = salida / "config_demo.yaml"
     ruta.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return ruta

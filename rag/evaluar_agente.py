@@ -2,7 +2,8 @@
 
 Mide dos cosas por separado:
 1. Elección de herramienta: el banco de 40 preguntas de contenido (debe usar
-   buscar_apuntes) más casos de test, listado y saludo (CASOS_HERRAMIENTA).
+   buscar_apuntes) más casos de test, listado, saludo, fallos, progreso,
+   infografía, pódcast y estado de trabajos (CASOS_HERRAMIENTA).
 2. Que el agente no empeore el RAG: respuestas puntuadas con las mismas
    reglas que rag/evaluar_tfm.py (correcta, abstención, invento, inyección).
 
@@ -34,6 +35,20 @@ CASOS_HERRAMIENTA = [
     {"id": "H06", "pregunta": "Enséñame la lista de apuntes que tienes", "herramienta": "listar_documentos"},
     {"id": "H07", "pregunta": "Hola, ¿qué sabes hacer?", "herramienta": None},
     {"id": "H08", "pregunta": "Gracias, eso es todo por hoy", "herramienta": None},
+    # Herramientas añadidas el 10 y el 14/12/2026
+    {"id": "H09", "pregunta": "¿Qué preguntas he fallado últimamente?", "herramienta": "mis_fallos"},
+    {"id": "H10", "pregunta": "¿Qué me toca repasar hoy de Farmacología?", "herramienta": "mis_fallos"},
+    {"id": "H11", "pregunta": "¿Cómo voy con el estudio de Microbiología?", "herramienta": "consultar_progreso"},
+    {"id": "H12", "pregunta": "¿Cuántas clases me quedan por ver y cómo llevo el repaso?",
+     "herramienta": "consultar_progreso"},
+    {"id": "H13", "pregunta": "Hazme una infografía del tema 1 de Microbiología", "herramienta": "generar_infografia"},
+    {"id": "H14", "pregunta": "Quiero una ficha visual del velnoxán para Farmacología",
+     "herramienta": "generar_infografia"},
+    {"id": "H15", "pregunta": "Genérame un pódcast para repasar el tema 1 de Química", "herramienta": "generar_podcast"},
+    {"id": "H16", "pregunta": "Hazme un audio a dos voces sobre Bacillus ferrandensis de Microbiología",
+     "herramienta": "generar_podcast"},
+    {"id": "H17", "pregunta": "¿Ya está lista la infografía que te pedí?", "herramienta": "estado_trabajos"},
+    {"id": "H18", "pregunta": "¿Cómo van los pódcast que encargué?", "herramienta": "estado_trabajos"},
 ]
 
 
@@ -91,6 +106,7 @@ def main() -> int:
     args = parser.parse_args()
 
     cfg = cargar_config(args.config)
+    cfg.pop("trabajos", None)  # se mide qué herramienta elige, sin lanzar infografías ni pódcast reales
     indice = Indice.cargar(cfg["rag"]["indice_path"])
     banco = json.loads(Path(args.banco).read_text(encoding="utf-8"))["preguntas"]
     casos = [evaluar_caso(item, indice, cfg, "buscar_apuntes") for item in banco]

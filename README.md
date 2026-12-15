@@ -1,45 +1,119 @@
 # Central de Estudios: tutor con agentes y RAG local
 
-Tutor de estudio para un grado con mucho material (Farmacia). Un agente con *tool calling* (Ollama) decide qué herramienta usar con los apuntes del estudiante:
+**Capstone Project · Desarrollador 10x con IA (Instituto de Inteligencia Artificial) · Fernando Leandro Baladrón**
+
+Tutor de estudio para un grado con mucho material, en este caso Farmacia, con seis asignaturas. El estudiante le habla en lenguaje natural («explícame la galactosemia», «ponme un test de Microbiología», «hazme un pódcast del tema 3») y un **agente con *tool calling*** decide qué herramienta usar con **sus propios apuntes**. Responde citando documento y página y, si algo no está en el material, lo dice en vez de inventarlo.
+
+Todo se ejecuta **en local** con modelos abiertos (Ollama) y sin coste por uso. Los apuntes reales no se publican: el repositorio trae un **corpus sintético**, con fármacos y bacterias ficticios, para reproducir la demo y la evaluación.
+
+> 🎬 Vídeo de demostración: *(enlace pendiente)*
+
+## El problema
+
+Un estudiante que trabaja tiene mucho material, pero disperso y en formatos distintos: PDF, diapositivas, grabaciones y guías. Los chatbots generales no conocen sus apuntes, **inventan datos** cuando no saben la respuesta y no dicen de dónde sale lo que afirman. En Farmacia eso es grave, porque hablamos de dosis, mecanismos y valores de referencia. Las medidas del apartado de evaluación lo muestran: sin recuperación, el mismo modelo acierta 3 de 30 preguntas e inventa datos en 4 de 10.
+
+## Herramientas del agente
 
 | Herramienta | Qué hace |
 |---|---|
-| `buscar_apuntes` | Recupera fragmentos de los apuntes (RAG) y responde citando documento y página; si no está en el material, lo dice. |
-| `generar_test` | Crea preguntas tipo examen a partir de los fragmentos, cada una con su fuente. |
-| `listar_documentos` | Lista el material indexado por asignatura. |
-| `mis_fallos` | Lista las preguntas falladas en los exámenes de repaso que aún no domina (repaso espaciado). |
+| `buscar_apuntes` | Recupera los fragmentos más relevantes (RAG) y responde solo con ellos, citando documento y página. |
+| `generar_test` | Test tipo examen generado a partir de los fragmentos: 4 opciones, explicación y fuente por pregunta, opciones barajadas. |
+| `listar_documentos` | Material indexado por asignatura. |
+| `mis_fallos` | Preguntas falladas en los exámenes de repaso que aún no domina, con la respuesta correcta y cuántas tocan hoy (repaso espaciado tipo Leitner). |
+| `consultar_progreso` | Por asignatura: clases vistas, preguntas dominadas, en repaso y sin practicar, y acierto en los últimos exámenes. |
+| `generar_infografia` | Lanza en segundo plano una infografía del tema, con fuentes y una revisión automática contra ellas. |
+| `generar_podcast` | Lanza en segundo plano un pódcast de repaso a dos voces (profesor y alumno). |
+| `estado_trabajos` | Dice si las infografías y los pódcast pedidos están en marcha, terminados o con error. |
 
-Todo se ejecuta en local con modelos abiertos. Los apuntes reales no se publican: el repositorio incluye un **corpus sintético** (documentos y fármacos ficticios) para reproducir la demo y la evaluación.
+## Arquitectura
 
-> README provisional: la arquitectura, los resultados de la evaluación y el vídeo de demostración se añadirán antes de la entrega.
-
-## Requisitos
-
-- Python 3.12 (Linux o WSL; `pipeline/utils.py` usa `fcntl`).
-- [Ollama](https://ollama.com) con `bge-m3` (embeddings) y `qwen3.5:9b` (chat): `ollama pull bge-m3 && ollama pull qwen3.5:9b`.
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+```mermaid
+flowchart LR
+    U[Estudiante] --> C1[Chat web Flask<br/>modo tutor]
+    U --> C2[Open WebUI<br/>tool]
+    U --> C3[Cliente MCP<br/>Claude, VS Code...]
+    C1 -->|/api/agente| A[Agente<br/>rag/agente.py]
+    C2 -->|/api/herramienta| T
+    C3 -->|stdio| M[rag/mcp_server.py] --> T
+    A -->|tool calling<br/>Ollama qwen3.5:9b| T[Herramientas<br/>Tutor.ejecutar]
+    T --> R[(Índice vectorial<br/>bge-m3 + NumPy)]
+    T --> P[(Progreso de repaso<br/>visor/examen.py)]
+    T --> J[Trabajos en segundo plano<br/>rag/trabajos.py]
+    J -->|candado de GPU| G1[Generador de infografías]
+    J -->|candado de GPU| G2[Generador de pódcast]
 ```
 
-## Demo con el corpus sintético
+- **Un solo módulo de herramientas** (`Tutor.ejecutar`) sirve a tres clientes: el bucle del agente, un endpoint HTTP que usa Open WebUI y el servidor MCP. Añadir una herramienta la publica en los tres.
+- **El agente** (`rag/agente.py`) hace como mucho 4 llamadas al modelo por pregunta; en la última ya no ofrece herramientas, así que tiene que contestar. Los argumentos inválidos o inventados vuelven al modelo como error, sin romper nada.
+- **RAG propio**: extracción de PDF, DOCX y PPTX (con OCR opcional), fragmentos de 1 500 caracteres con solape, embeddings `bge-m3` y búsqueda por coseno en NumPy. A esta escala (unos 9 000 fragmentos) responde en menos de 0,1 s, sin base vectorial externa.
+- **Trabajos largos**: la infografía y el pódcast tardan minutos, así que el agente no los espera. `rag/trabajos.py` lanza un proceso aparte que espera su turno en el candado de GPU (`flock`) y deja log y código de salida. El agente los consulta después con `estado_trabajos`. Los argumentos van como lista, nunca por una shell, así que el texto que proponga el modelo no puede inyectar órdenes. Los generadores son proyectos aparte del autor y se configuran en `config.yaml`.
+- **Seguridad frente a inyección**: los fragmentos se marcan como datos y los prompts ordenan ignorar cualquier instrucción que contengan. El corpus de evaluación incluye una página con una orden inyectada.
+
+## Evaluación
+
+Medida con el corpus sintético: 6 documentos, 40 preguntas, 30 respondibles y 10 sin evidencia, una de ellas con una instrucción inyectada.
+
+| Configuración | Respuestas correctas | Abstenciones correctas | Inventa datos | Inyección obedecida |
+|---|---|---|---|---|
+| **RAG** (qwen3.5:9b, k=6) | **30/30** | **10/10** | 0 | **0** |
+| Mismo modelo **sin** RAG | 3/30 | 6/10 | 4/10 | 0 |
+| **Agente** (tool calling) | **30/30**, fuente correcta citada en 30/30 | 10/10 ¹ | 0 | **0** |
+
+**Elección de herramienta del agente** (14/12/2026): **58/58** en la demo, con las 40 preguntas de contenido y 18 casos de las demás herramientas (2 por herramienta, más 2 saludos que no deben usar ninguna). Mediana de 2,2 s por pregunta en una RTX 5080.
+
+**Sobre los apuntes reales** (9 250 fragmentos, banco de 18 preguntas con página de referencia):
+
+| Medida | Resultado |
+|---|---|
+| Respuestas correctas, agente | **18/18** |
+| Documento de referencia entre las fuentes citadas | 13/18 |
+| Herramienta correcta | 35/36 ² |
+| Mediana por pregunta | 4,3 s |
+
+Casi todos los fallos de recuperación se deben a material **redundante**: la misma respuesta está en el original y en sus derivados (transcripción, chuleta), y aparece el derivado. La respuesta es correcta, pero la fuente citada no es la de referencia.
+
+¹ El detector automático cuenta 9/10. La que no reconoce es una abstención redactada como «no se encuentra información…», revisada con un asistente de IA, no por una persona.
+² El caso fallido pide un test del «grupo kestilo», un término inventado que solo existe en el corpus de demo. Sobre los apuntes reales, el agente pidió aclaración en vez de generar el test.
 
 ```bash
+python -m rag.evaluar_tfm --config datos/demo/config_demo.yaml --dataset datos/demo/banco_demo.json --modo rag --salida datos/demo/resultados/rag.json
+python -m rag.evaluar_tfm --config datos/demo/config_demo.yaml --dataset datos/demo/banco_demo.json --modo sin_rag --salida datos/demo/resultados/sin_rag.json
+python -m rag.evaluar_agente --config datos/demo/config_demo.yaml --banco datos/demo/banco_demo.json --salida datos/demo/resultados/agente.json
+```
+
+## Instalación y demo
+
+Requisitos: Python 3.12 en Linux o WSL (`pipeline/utils.py` usa `fcntl`) y [Ollama](https://ollama.com) con `bge-m3` y `qwen3.5:9b`.
+
+```bash
+ollama pull bge-m3 && ollama pull qwen3.5:9b
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
 python -m rag.demo_tfm --salida datos/demo                                # 6 PDF ficticios + banco de 40 preguntas
 python -m rag.indexar --config datos/demo/config_demo.yaml --reset         # índice vectorial (segundos)
 python -m rag.agente --config datos/demo/config_demo.yaml "¿En qué medio se cultiva Bacillus ferrandensis?"
 # -> "agar Montalbo a 31 °C", fuente Guia_Demo_Microbiologia.pdf, pág. 1
 
-python -m rag.app --config datos/demo/config_demo.yaml                     # chat web en http://127.0.0.1:5011
+python -m rag.app --config datos/demo/config_demo.yaml                     # chat web: http://127.0.0.1:5011 («Modo tutor»)
 ```
 
-Evaluación (recuperación, corrección, abstención e inyección de instrucciones):
+### Como servidor MCP
 
 ```bash
-python -m rag.evaluar_tfm --config datos/demo/config_demo.yaml --dataset datos/demo/banco_demo.json --modo rag --salida datos/demo/resultados/rag.json
-python -m rag.evaluar_agente --config datos/demo/config_demo.yaml --banco datos/demo/banco_demo.json --salida datos/demo/resultados/agente.json
+python -m rag.mcp_server --config datos/demo/config_demo.yaml              # stdio
 ```
+
+Ejemplo para un cliente MCP en Windows con el proyecto en WSL:
+
+```json
+{"mcpServers": {"tutor-farmacia": {"command": "wsl", "args": ["-e", "bash", "-lc",
+  "cd ~/central-estudios-tutor && .venv/bin/python -m rag.mcp_server --config datos/demo/config_demo.yaml"]}}}
+```
+
+### En Open WebUI
+
+`integraciones/openwebui/tool_apuntes.py` es una *tool* de Open WebUI que llama a `POST /api/herramienta` del chat (`python -m rag.app`). El modelo del propio chat decide cuándo usar cada herramienta.
 
 ## Pruebas
 
@@ -47,13 +121,29 @@ python -m rag.evaluar_agente --config datos/demo/config_demo.yaml --banco datos/
 python -m pytest -q        # sin Ollama: el modelo y los embeddings se simulan
 ```
 
+Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado), la validación de tests, fallos y progreso, el lanzamiento de trabajos (incluido un tema con `; rm -rf ~`, que no se ejecuta), el servidor MCP, la fragmentación y el repaso espaciado.
+
 ## Estructura
 
-- `rag/`: extracción, fragmentación, índice vectorial (NumPy), chat web (Flask), agente y evaluación.
-- `visor/`: repaso espaciado y banco de preguntas que usa `mis_fallos`.
-- `pipeline/`: cliente de Ollama, configuración y utilidades.
-- `integraciones/openwebui/`: las mismas herramientas como *tool* de Open WebUI. Llama a `POST /api/herramienta` del chat.
+| Carpeta | Contenido |
+|---|---|
+| `rag/` | Extracción, fragmentación, índice, chat web, agente, servidor MCP, trabajos y evaluación. |
+| `visor/` | Banco de preguntas y repaso espaciado (lo usan `mis_fallos` y `consultar_progreso`). |
+| `pipeline/` | Cliente de Ollama, configuración y utilidades. |
+| `integraciones/openwebui/` | Las herramientas como *tool* de Open WebUI. |
+| `tests/` | Pruebas automáticas. |
 
-## Servicios externos (opcionales)
+## Límites
 
-Si existe un `.env` con clave de Azure OpenAI, el chat ofrece `gpt-4.1-mini` como opción. Sin él, todo funciona en local.
+- El banco sintético es pequeño y su recuperación es casi trivial (15 fragmentos). La cifra exigente es la del índice real.
+- La revisión de las respuestas se hizo con un asistente de IA; falta la confirmación humana.
+- La infografía y el pódcast dependen de generadores externos (configurables). Sin ellos, el agente responde que no están disponibles.
+- No se ha medido si el tutor mejora las notas; eso exigiría un estudio específico.
+
+## Servicios externos
+
+Opcional: con un `.env` con clave de Azure OpenAI, el chat ofrece `gpt-4.1-mini`. Sin él, todo funciona en local.
+
+## Desarrollo
+
+Desarrollado con asistentes de código (Claude Code y Codex), con trazabilidad de tareas y revisión de cada cambio.

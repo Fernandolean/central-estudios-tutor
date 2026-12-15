@@ -5,6 +5,8 @@ PyYAML>=6.0
 pypdf>=6.0
 python-docx>=1.1
 python-pptx>=1.0
+# Servidor MCP (rag/mcp_server.py)
+mcp>=2.3
 # Análisis de la evaluación (rag/analisis_tfm.py)
 pandas>=3.0
 matplotlib>=3.10

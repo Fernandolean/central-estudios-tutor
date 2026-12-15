@@ -16,6 +16,19 @@ ollama:
 farmacia3:
   raiz: "datos/apuntes"
 
+# Infografía y pódcast: el agente los lanza en segundo plano con estos comandos
+# (rag/trabajos.py). Los generadores son proyectos aparte del autor (la Central
+# de Estudios y LocalPodcast); sin esta sección, el agente responde que no están
+# disponibles. {asignatura} y {tema} van como argumentos, nunca por una shell.
+# trabajos:
+#   dir: "datos/trabajos"
+#   infografia:
+#     cwd: "/ruta/a/CENTRAL_ESTUDIO/scripts"
+#     comando: ["python", "-m", "infografias", "generar", "--asignatura", "{asignatura}", "--tema", "{tema}"]
+#   podcast:
+#     cwd: "/ruta/a/LocalPodcast"
+#     comando: ["python", "scripts/podcast_tema.py", "{asignatura}", "{tema}"]
+
 rag:
   indice_path: "datos/rag_index"
   modelo_embeddings: "bge-m3"
