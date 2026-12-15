@@ -8,6 +8,48 @@ Todo se ejecuta **en local** con modelos abiertos (Ollama) y sin coste por uso. 
 
 > 🎬 Vídeo de demostración: *(enlace pendiente)*
 
+## Cómo se ve
+
+Capturas de la aplicación en uso diario, con los apuntes y el progreso reales del autor (15/12/2026). Este repositorio publica el tutor; el resto de la Central se muestra para dar contexto.
+
+### El tutor (este repositorio)
+
+| Pregunta con fuentes | Test generado | Progreso |
+|---|---|---|
+| ![El tutor busca en los apuntes y responde citando documento y página](docs/capturas/tutor_pregunta.png) | ![El tutor genera un test de 3 preguntas con la solución oculta](docs/capturas/tutor_test.png) | ![El tutor consulta el progreso de repaso de una asignatura](docs/capturas/tutor_progreso.png) |
+
+Cada respuesta muestra qué herramienta usó (*Buscó…*, *Test…*, *consultar_progreso…*) y, debajo, los documentos y páginas de donde sale.
+
+### La Central de Estudios
+
+| | |
+|---|---|
+| ![Portada: progreso global y próximo paso recomendado](docs/capturas/portada.png) **Portada**: progreso global y el siguiente paso recomendado. | ![Qué estudio ahora: plan del día según fechas y fallos](docs/capturas/que_estudio_ahora.png) **¿Qué estudio ahora?**: plan del día por reglas simples (fechas próximas, fallos). |
+| ![Asignatura con sus temas y avance](docs/capturas/asignatura.png) **Asignatura**: temas, material y avance de cada uno. | ![Estadísticas de estudio](docs/capturas/estadisticas.png) **Estadísticas**: recursos vistos, audios, flashcards y simulador. |
+
+### Pódcast e infografías
+
+| | |
+|---|---|
+| ![Biblioteca de audio por asignaturas](docs/capturas/podcasts.png) **Biblioteca de audio**: 170 pódcast y narraciones por asignatura. | ![Pódcast de una asignatura](docs/capturas/podcasts_asignatura.png) **Una asignatura**: pódcast a dos voces y narraciones, con sus temas. |
+| ![Biblioteca de infografías](docs/capturas/infografias.png) **Infografías**: más de 100, filtrables por asignatura y tema. | ![Infografía abierta con su ficha y fuentes](docs/capturas/infografia_abierta.png) **Infografía abierta**: ficha de estudio, clase de origen y fuentes. |
+
+### Exámenes y repaso
+
+| | |
+|---|---|
+| ![Simulador de examen con nivel, racha y fallos](docs/capturas/simulador.png) **Simulador**: banco de preguntas por asignatura, fallos pendientes y racha. | ![Examen simulado generado de las clases](docs/capturas/examen_repaso.png) **Examen de repaso**: 20 preguntas de las clases grabadas; los fallos alimentan `mis_fallos`. |
+
+### Clases grabadas
+
+Cada vídeo de clase se transcribe (faster-whisper) y de él salen el resumen, las preguntas de repaso y la infografía.
+
+| | |
+|---|---|
+| ![Lista de clases procesadas por asignatura](docs/capturas/clases.png) **Clases**: 78 procesadas, por asignatura y tipo. | ![Calendario de clases](docs/capturas/calendario.png) **Calendario**: cada clase el día que se subió. |
+| ![Resumen técnico de una clase](docs/capturas/resumen_clase.png) **Resumen de una clase**: secciones con minutaje y lo que dijo el profesor. | ![Resumen de la semana](docs/capturas/resumen_semana.png) **Resumen de la semana**: qué repasar y qué entra en el examen. |
+| ![Infografías de clase](docs/capturas/infografias_clases.png) **Infografías de clase**: una por clase grabada. | ![Estado del procesado](docs/capturas/estado_procesado.png) **Estado del procesado**: vídeos en cola, errores, modelos y log. |
+
 ## El problema
 
 Un estudiante que trabaja tiene mucho material, pero disperso y en formatos distintos: PDF, diapositivas, grabaciones y guías. Los chatbots generales no conocen sus apuntes, **inventan datos** cuando no saben la respuesta y no dicen de dónde sale lo que afirman. En Farmacia eso es grave, porque hablamos de dosis, mecanismos y valores de referencia. Las medidas del apartado de evaluación lo muestran: sin recuperación, el mismo modelo acierta 3 de 30 preguntas e inventa datos en 4 de 10.
