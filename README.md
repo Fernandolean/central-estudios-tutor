@@ -199,6 +199,48 @@ python -m rag.evaluar_tfm --config datos/demo/config_demo.yaml --dataset datos/d
 python -m rag.evaluar_agente --config datos/demo/config_demo.yaml --banco datos/demo/banco_demo.json --salida datos/demo/resultados/agente.json
 ```
 
+## Modelos: qué se probó y con qué se quedó
+
+Todo corre en un portátil con una **RTX 5080 Laptop (16 GB)**. Entre septiembre y diciembre de 2026 se probaron modelos de texto, de transcripción y de voz. Los elegidos no son los más rápidos: se eligieron por la calidad de los apuntes y las respuestas en español.
+
+### Texto: analizar las clases, generar apuntes y responder
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/velocidad_modelos_oscuro.svg">
+  <img src="docs/img/velocidad_modelos_claro.svg" alt="Velocidad en tokens por segundo: gpt-oss:20b 112, qwen3:8b 89, qwen3:30b-a3b 80, qwen3.5:9b 67 (en uso), qwen3-vl:30b-a3b 64, gemma4:12b 57, Qwen4-35B-A3B 53, qwen3.6:35b-a3b-opt 50 (en uso).">
+</picture>
+
+| Modelo | Qué pasó | Uso hoy |
+|---|---|---|
+| **`qwen3.6:35b-a3b-opt`** ✅ | Sustituyó a los Qwen3 el 10/11/2026: mejor calidad según las pruebas publicadas por Qwen, y lee imágenes, así que hace también el trabajo del modelo de visión. Ganó la comparación con Qwen4. Ajustado a 29 capas en GPU: sin ese ajuste iba a 13 tokens/s, con él a 50. | **Definitivo para generar**: apuntes finales de cada clase, lectura de diapositivas, infografías y guiones de pódcast. |
+| **`qwen3.5:9b`** ✅ | Cabe entero en la GPU, también con 32K de contexto. | **Definitivo para responder rápido**: el tutor de este repositorio, el chat y el primer borrador de cada clase. |
+| `qwen3:8b`, `qwen3:30b-a3b`, `qwen3-vl:30b-a3b` | Los primeros modelos (septiembre de 2026), con pruebas de 24 combinaciones de capas e hilos. | Sustituidos el 10/11/2026; se conservan para volver atrás. |
+| `gpt-oss:20b` | El más rápido (112 tokens/s). | Se usa para programar en local, no para estudiar. |
+| `gemma4:12b` | Probado. | Opción en el chat. |
+| Qwen4-35B-A3B (llama.cpp) | Comparado con qwen3.6 en 6 preguntas (9/12/2026): falló razonamientos fáciles, mezcló palabras en inglés y chino y no era más rápido. | Descartado y borrado. |
+| `gpt-4.1-mini` (Azure) | Única pieza en la nube, y opcional. | Resumen semanal y tests de repaso; en el chat, la opción «más precisa». |
+| `bge-m3` | | Embeddings del índice de apuntes. |
+
+**Un ajuste que marcó la diferencia:** con temperatura baja, Qwen3.6 a veces se queda repitiendo hasta llenar la ventana y el JSON sale cortado. Al reintentar se sube a temperatura 0,7 con `presence_penalty` 1,5, nunca se baja, y se reservan 20 000 tokens para la respuesta.
+
+### Transcripción de las clases
+
+| Modelo | Uso |
+|---|---|
+| **faster-whisper `large-v3`** ✅ | **Definitivo.** En GPU (`int8_float16`), en español, con una lista de términos que suele oír mal (pKa, LADME, efecto +R…) y correcciones automáticas después. Clases de 90 minutos. |
+| `distil-large-v3` | Alternativa configurada por si se prioriza la velocidad. |
+
+### Voz de los pódcast
+
+| Motor | Qué pasó |
+|---|---|
+| NotebookLM | Conversaciones generadas a partir de apuntes. Externo: los apuntes salen del equipo. |
+| edge-tts | Narraciones de un solo locutor. Voces de Microsoft: el texto sale del equipo. |
+| Piper (voces davefx y sharvard) | Pódcast **locales** a dos voces de la Central: 81 episodios generados en tanda. |
+| **Chatterbox Multilingual** ✅ | **Definitivo.** Local, y clona dos voces de referencia (profesor y alumno). Se diagnosticó un siseo que venía del ruido de las grabaciones de referencia: se probaron cinco métodos de limpieza y se eligió DeepFilterNet3 con un límite de 30 dB. Es el que usa la herramienta `generar_podcast`. |
+
+El modelo de texto y el de voz no caben a la vez en la GPU: el generador descarga uno antes de cargar el otro, y todos los trabajos pesados se turnan con el candado de GPU.
+
 ## Instalación y demo
 
 Requisitos: Python 3.12 en Linux o WSL (`pipeline/utils.py` usa `fcntl`) y [Ollama](https://ollama.com) con `bge-m3` y `qwen3.5:9b`.
