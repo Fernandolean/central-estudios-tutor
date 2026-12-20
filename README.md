@@ -199,6 +199,35 @@ python -m rag.evaluar_tfm --config datos/demo/config_demo.yaml --dataset datos/d
 python -m rag.evaluar_agente --config datos/demo/config_demo.yaml --banco datos/demo/banco_demo.json --salida datos/demo/resultados/agente.json
 ```
 
+### Modelos biomédicos sugeridos por el curso (20/12/2026)
+
+Al aprobar la propuesta, el curso sugirió explorar dos modelos abiertos de Google para salud. Se midieron con los mismos bancos, prompts y parámetros, cambiando solo el modelo.
+
+**EmbeddingGemma for Biomedicine frente a `bge-m3`** (búsqueda sobre los 9 250 fragmentos reales, 18 preguntas, k=6): encuentra la página de referencia en 13/18 con su mejor configuración, frente a 14/18, y deja la respuesta en el contexto en 17/18 frente a 18/18. **Se mantiene `bge-m3`.**
+
+**MedGemma 2 E4B frente a `qwen3.5:9b`** (3 pasadas por prueba):
+
+| Prueba (rango en 3 pasadas) | qwen3.5:9b (en uso) | MedGemma 2 E4B |
+|---|---|---|
+| Chat con RAG, demo: correctas · abstenciones ¹ | 30/30 · 10/10 | 30/30 · 10/10 |
+| Chat con RAG, apuntes reales: correctas | 17-18/18 ² | **18/18** |
+| Chat con RAG: tiempo de respuesta (mediana, demo · reales) | 1,0 s · 2,5-3,0 s | **0,5 s · 1,3 s** |
+| Sin RAG, apuntes reales: correctas | 12/18 | 11-12/18 |
+| Sin RAG, demo (hechos ficticios): inventa datos | 3-4/10 | **8-9/10** |
+| Agente, demo: herramienta correcta | **58/58** | 52-56/58 |
+| Agente, demo: correctas · respuestas vacías | **30/30 · 0** | 28-30/30 · 2-4 |
+| Agente, apuntes reales: herramienta · correctas | **35-36/36 · 17-18/18** | 30-32/36 · 15-16/18 |
+| Agente, apuntes reales: respuestas vacías | **0** | 4-6 de 36 |
+| Agente: tiempo por pregunta (mediana, demo · reales) | **1,8 s · 3,0-3,5 s** | 4,1-4,2 s · 5,8-6,1 s |
+
+¹ Revisadas: los «inventos» que marcó el detector automático eran abstenciones bien redactadas, en los dos modelos. ² El caso parcial explica la mnemotecnia sin la palabra clave.
+
+- **Como agente se queda Qwen.** MedGemma elige peor la herramienta y deja respuestas vacías: en esta versión GGUF gasta tokens invisibles aunque el razonamiento esté desactivado y agota el tope de 900.
+- **Como chat con RAG, MedGemma es una alternativa real:** el mismo acierto y la mitad o un tercio del tiempo. No se adopta aún, porque sin contexto inventa datos en 8-9 de 10 casos (Qwen, en 3-4).
+- **Su conocimiento médico no se nota** en este grado en español: sin apuntes empatan (12/18).
+
+**Límites:** bancos pequeños (40 y 18 preguntas) y una versión comunitaria cuantizada (GGUF Q4_K_M de `ggml-org`, porque la de la biblioteca de Ollama no se pudo descargar); la ficha del modelo avisa de que las conversiones pueden rendir distinto. Para repetirlo, basta poner otro `modelo_chat` en la configuración y lanzar `rag.evaluar_tfm` y `rag.evaluar_agente` como en el bloque de arriba. Los dos modelos usan los términos HAI-DEF de Google: el repositorio no los incluye.
+
 ## Modelos: qué se probó y con qué se quedó
 
 Todo corre en un portátil con una **RTX 5080 Laptop (16 GB)**. Entre septiembre y diciembre de 2026 se probaron modelos de texto, de transcripción y de voz. Los elegidos no son los más rápidos: se eligieron por la calidad de los apuntes y las respuestas en español.
@@ -217,9 +246,11 @@ Todo corre en un portátil con una **RTX 5080 Laptop (16 GB)**. Entre septiembre
 | `qwen3:8b`, `qwen3:30b-a3b`, `qwen3-vl:30b-a3b` | Los primeros modelos (septiembre de 2026), con pruebas de 24 combinaciones de capas e hilos. | Sustituidos el 10/11/2026; se conservan para volver atrás. |
 | `gpt-oss:20b` | El más rápido (112 tokens/s). | Se usa para programar en local, no para estudiar. |
 | `gemma4:12b` | Probado. | Opción en el chat. |
+| MedGemma 2 E4B (Google, salud) | Comparado con `qwen3.5:9b` el 20/12/2026 (ver Evaluación): igual de preciso y más rápido como chat con RAG, peor como agente, y sin apuntes inventa más. | Candidato para el chat; no para el agente. |
 | Qwen4-35B-A3B (llama.cpp) | Comparado con qwen3.6 en 6 preguntas (9/12/2026): falló razonamientos fáciles, mezcló palabras en inglés y chino y no era más rápido. | Descartado y borrado. |
 | `gpt-4.1-mini` (Azure) | Única pieza en la nube, y opcional. | Resumen semanal y tests de repaso; en el chat, la opción «más precisa». |
-| `bge-m3` | | Embeddings del índice de apuntes. |
+| **`bge-m3`** ✅ | Comparado con EmbeddingGemma for Biomedicine el 20/12/2026 (fila siguiente). | **Definitivo**: embeddings del índice de apuntes. |
+| EmbeddingGemma for Biomedicine | Sobre los apuntes reales (18 preguntas, k=6) encontró la página de referencia en 13/18 con su mejor configuración, frente a 14/18 de `bge-m3`; la respuesta estaba en el contexto en 17/18 frente a 18/18. Con tan pocas preguntas están casi empatados: no hay mejora que justifique el cambio. | Descartado para este corpus en español. |
 
 **Un ajuste que marcó la diferencia:** con temperatura baja, Qwen3.6 a veces se queda repitiendo hasta llenar la ventana y el JSON sale cortado. Al reintentar se sube a temperatura 0,7 con `presence_penalty` 1,5, nunca se baja, y se reservan 20 000 tokens para la respuesta.
 
