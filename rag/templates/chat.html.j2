@@ -178,7 +178,7 @@ button { font-family: inherit; }
         <span class="sub">local, no sale de tu ordenador</span>
       </div>
       <div class="topbar-right">
-        <label class="modo-tutor" title="El tutor (agente) decide qué hacer: buscar en tus apuntes, generarte un test o listar tus documentos. Solo modelos locales; no usa el filtro de asignaturas."><input type="checkbox" id="modo-tutor"> 🧑‍🏫 Modo tutor</label>
+        <label class="modo-tutor" title="El tutor (agente) decide qué herramienta usar: buscar en tus apuntes, generar un test, consultar tus fallos o progreso, listar documentos o lanzar infografías y pódcast en segundo plano. Solo modelos locales; no usa el filtro de asignaturas."><input type="checkbox" id="modo-tutor"> 🧑‍🏫 Modo tutor</label>
         <select id="modelo"></select>
         <a href="/ayuda">❓ Ayuda</a>
       </div>
@@ -218,7 +218,7 @@ async function cargarModelos() {
     const r = await fetch('/api/modelos');
     const modelos = await r.json();
     modeloSelect.innerHTML = modelos.map((m) =>
-      `<option value="${m.id}" title="${(m.aviso || '').replace(/"/g, '&quot;')}">${m.label}</option>`
+      `<option value="${escapeHtml(m.id)}" title="${escapeHtml(m.aviso || '')}">${escapeHtml(m.label)}</option>`
     ).join('');
     const guardado = localStorage.getItem(MODELO_KEY);
     if (guardado && modelos.some((m) => m.id === guardado)) modeloSelect.value = guardado;
@@ -254,7 +254,7 @@ async function cargarAsignaturas() {
       asignaturas.map((a) => {
         const marcado = asignaturasSeleccion.has(a.folder);
         return `<label class="asig-chip${marcado ? ' asig-chip--activo' : ''}">` +
-          `<input type="checkbox" value="${a.folder}" ${marcado ? 'checked' : ''}> ${a.emoji} ${a.name}` +
+          `<input type="checkbox" value="${escapeHtml(a.folder)}" ${marcado ? 'checked' : ''}> ${escapeHtml(a.emoji)} ${escapeHtml(a.name)}` +
           `</label>`;
       }).join('');
     asignaturasBar.querySelectorAll('input[type=checkbox]').forEach((cb) => {
@@ -424,7 +424,8 @@ function anadirFuentes(burbuja, fuentes) {
   fuentes.forEach((f) => {
     const chip = document.createElement('span');
     chip.className = 'fuente-chip';
-    chip.textContent = f.nombre + (f.pagina ? ` (pág. ${f.pagina})` : '');
+    const sufijo = f.nombre && f.nombre.toLowerCase().endsWith('.pptx') ? 'diap.' : 'pág.';
+    chip.textContent = f.nombre + (f.pagina ? ` (${sufijo} ${f.pagina})` : '');
     chip.title = f.asignatura + ' · similitud ' + f.score;
     cont.appendChild(chip);
   });
@@ -444,7 +445,16 @@ tutorCheck.checked = localStorage.getItem(TUTOR_KEY) === '1';
 tutorCheck.addEventListener('change', () => {
   try { localStorage.setItem(TUTOR_KEY, tutorCheck.checked ? '1' : '0'); } catch {}
 });
-const NOMBRE_HERRAMIENTA = { buscar_apuntes: '🔎 Buscó', generar_test: '📝 Test', listar_documentos: '📚 Listó' };
+const NOMBRE_HERRAMIENTA = {
+  buscar_apuntes: '🔎 Buscó',
+  generar_test: '📝 Test',
+  listar_documentos: '📚 Listó',
+  mis_fallos: '❌ Fallos',
+  consultar_progreso: '📊 Progreso',
+  generar_infografia: '🖼️ Infografía',
+  generar_podcast: '🎙️ Pódcast',
+  estado_trabajos: '⏳ Trabajos',
+};
 
 function anadirPasos(burbuja, pasos) {
   if (!pasos || !pasos.length) return;

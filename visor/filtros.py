@@ -1,4 +1,9 @@
 """Criterios compartidos por clases, búsqueda, exámenes y repasos."""
+import re
+import unicodedata
+from datetime import date
+
+from .datos import fecha_clase
 
 
 def coincide(datos: dict, asignatura: str = "", categoria: str = "", visto: str = "") -> bool:
@@ -36,6 +41,30 @@ def por_secciones(clases: list[dict]) -> list[tuple[str, str, list[dict]]]:
     """[(id, etiqueta, clases)] sin los apartados vacíos."""
     grupos = [(sid, label, [c for c in clases if seccion(c["extra"]) == sid]) for sid, label in SECCIONES]
     return [g for g in grupos if g[2]]
+
+
+def es_examen(titulo: str) -> bool:
+    """Clase dedicada a resolver exámenes: lleva «Ex», «Examen» o «Exámenes» en
+    el título. Una «sesión» normal que solo lo menciona («sesion 7 antes examen») no."""
+    t = unicodedata.normalize("NFC", titulo or "").lower()
+    return bool(re.search(r"\bex([aá]men(es)?)?\b", t)) and not re.search(r"\bsesi[oó]n\b", t)
+
+
+def siguiente_clase(clases: list[dict], slug: str) -> dict | None:
+    """La que va después de slug en su asignatura (o en SADECA), por apartados
+    como en el listado. Las clases sin número van detrás de las numeradas, de
+    más antigua a más reciente (el listado las muestra al revés)."""
+    actual = next((c for c in clases if c["slug"] == slug), None)
+    if not actual:
+        return None
+    grupo = "_sadeca" if actual["extra"].get("sadeca") else actual["extra"].get("asignatura") or "_sin_asignar"
+    numeradas, sueltas = [], []
+    for c in filtrar_clases(clases, grupo):
+        (sueltas if c["extra"].get("orden") is None else numeradas).append(c)
+    sueltas.sort(key=lambda c: (fecha_clase(c)[0] or date.max, c["slug"]))
+    secuencia = [c for _, _, cs in por_secciones(numeradas + sueltas) for c in cs]
+    pos = next(i for i, c in enumerate(secuencia) if c["slug"] == slug)
+    return secuencia[pos + 1] if pos + 1 < len(secuencia) else None
 
 
 def filtrar_clases(clases: list[dict], asignatura: str = "", categoria: str = "", visto: str = "") -> list[dict]:

@@ -12,6 +12,7 @@ Prueba rápida:
 """
 import argparse
 import json
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from datetime import date
@@ -126,6 +127,10 @@ def _herramientas(asignaturas: list[str]) -> list[dict]:
     ]
 
 
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+
+
 def _sin_envoltorio(fuente: str) -> str:
     """El modelo copia a veces la etiqueta entera: «[Fuente: x (pág. 1)]» -> «x (pág. 1)»."""
     fuente = fuente.strip().removeprefix("[").removesuffix("]").strip()
@@ -143,7 +148,7 @@ def validar_test(datos: dict, n: int) -> list[dict]:
         opciones, correcta = p.get("opciones"), p.get("correcta")
         if (not isinstance(p.get("pregunta"), str) or not isinstance(opciones, list) or len(opciones) != 4
                 or not all(isinstance(o, str) for o in opciones)
-                or not isinstance(correcta, int) or not 0 <= correcta < 4):
+                or type(correcta) is not int or not 0 <= correcta < 4):
             continue
         opciones, correcta = barajar(p["pregunta"], opciones, correcta)
         validas.append({"pregunta": p["pregunta"], "opciones": opciones, "correcta": correcta,
@@ -182,7 +187,8 @@ class Tutor:
     # ---- herramientas ----
 
     def _filtro(self, asignatura) -> set[str] | None:
-        return {asignatura} if asignatura in self.asignaturas else None
+        carpeta = self._carpeta(asignatura)
+        return {carpeta} if carpeta else None
 
     def _buscar(self, consulta: str) -> list[tuple]:
         # Sin filtro de asignatura a propósito: el modelo la adivinaba y a veces
@@ -235,10 +241,13 @@ class Tutor:
         return "\n".join(lineas[:MAX_DOCUMENTOS_LISTADOS]) + (f"\n… y {resto} más." if resto > 0 else "")
 
     def _carpeta(self, asignatura: str | None) -> str | None:
-        """Acepta «Farmacología» además de «03_Farmacología»; None = todas."""
+        """Acepta «Farmacología» o «farmacologia» además de «03_Farmacología»; None = todas."""
         if not asignatura:
             return None
-        return next((a for a in self.asignaturas if asignatura.lower() in a.lower()), None)
+        objetivo = _sin_tildes(str(asignatura).strip())
+        if not objetivo:
+            return None
+        return next((a for a in self.asignaturas if objetivo in _sin_tildes(a)), None)
 
     def _salida(self) -> Path | None:
         salida = self.cfg.get("rutas", {}).get("salida")
@@ -308,6 +317,8 @@ class Tutor:
         asignatura, tema = str(asignatura).strip()[:80], str(tema).strip()[:120]
         if not asignatura or not tema:
             raise ValueError("hacen falta asignatura y tema")
+        if asignatura.startswith("-") or tema.startswith("-"):
+            raise ValueError("asignatura y tema no pueden empezar por '-'")
         r = trabajos.lanzar(self.cfg, tipo, f"{asignatura} · {tema}", asignatura=asignatura, tema=tema)
         return (f"{NOMBRE_TRABAJO[tipo]} de «{tema}» ({asignatura}) se está generando en segundo plano "
                 f"(trabajo {r['id']}); tarda {DURACION_TRABAJO[tipo]}. Si el tema no existe en el temario, "

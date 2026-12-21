@@ -15,4 +15,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       # Sin Ollama: las pruebas simulan el modelo y los embeddings.
-      - run: python -m pytest -q
+      - name: Ejecutar suite de pruebas
+        run: python -m pytest -v
+      - name: Comprobar generación del corpus sintético de demo
+        run: python -m rag.demo_tfm --salida /tmp/demo_ci

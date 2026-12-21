@@ -53,7 +53,8 @@ class Indice:
         if len(conservar) == len(self.fragmentos):
             return
         self.fragmentos = [self.fragmentos[i] for i in conservar]
-        self.embeddings = self.embeddings[conservar] if self.embeddings is not None else None
+        if self.embeddings is not None:
+            self.embeddings = self.embeddings[conservar] if conservar else None
 
     def buscar(
         self, vector_pregunta: list[float], top_k: int = 6,

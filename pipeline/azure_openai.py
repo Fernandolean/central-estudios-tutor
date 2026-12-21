@@ -1,6 +1,6 @@
-"""Cliente mínimo de Azure OpenAI (gpt-4.1-mini del recurso test-fl) para el
+"""Cliente mínimo de Azure OpenAI (gpt-4.1-mini, opcional) para el
 visor (repaso, resumen semanal) y el chat RAG. Credenciales en
-video-pipeline/.env, que no se versiona. Solo stdlib (urllib): sin dependencias
+.env, que no se versiona. Solo stdlib (urllib): sin dependencias
 nuevas en el venv."""
 import json
 import urllib.error

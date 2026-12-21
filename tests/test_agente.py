@@ -94,7 +94,12 @@ def test_test_invalido_se_comunica_al_modelo():
 
 
 def test_validar_test_descarta_indices_fuera_de_rango():
-    datos = {"preguntas": [{"pregunta": "p", "opciones": ["a", "b", "c", "d"], "correcta": 4}, "basura"]}
+    datos = {"preguntas": [
+        {"pregunta": "p", "opciones": ["a", "b", "c", "d"], "correcta": 4},
+        {"pregunta": "bool", "opciones": ["a", "b", "c", "d"], "correcta": True},
+        {"pregunta": "bool2", "opciones": ["a", "b", "c", "d"], "correcta": False},
+        "basura",
+    ]}
     assert validar_test(datos, 5) == []
 
 
@@ -123,6 +128,9 @@ def test_mis_fallos_lista_las_pendientes_y_filtra(tmp_path, monkeypatch):
     assert "correcta: TR-7" in todas
     solo_farma = tutor.ejecutar("mis_fallos", {"asignatura": "farmacología"})
     assert "velnoxán" in solo_farma and "ferrandensis" not in solo_farma
+    # sin tilde también encuentra la asignatura
+    sin_tilde = tutor.ejecutar("mis_fallos", {"asignatura": "Farmacologia"})
+    assert "velnoxán" in sin_tilde and "ferrandensis" not in sin_tilde
     assert "No hay registro" in _tutor(ModeloFalso()).mis_fallos()
 
 
@@ -155,6 +163,15 @@ def test_infografia_y_podcast_se_lanzan_en_segundo_plano(tmp_path):
     tutor = Tutor(_indice(), cfg)
     assert "no está disponible" in tutor.ejecutar("generar_podcast", {"asignatura": "Farmacología", "tema": "x"})
     assert "no válidos" in tutor.ejecutar("generar_infografia", {"asignatura": "", "tema": "x"})
+    # evita inyección de opciones CLI (argumentos que empiezan por '-')
+    assert "no válidos" in tutor.ejecutar("generar_infografia", {"asignatura": "Farmacología", "tema": "--help"})
+    assert "no válidos" in tutor.ejecutar("generar_infografia", {"asignatura": "-x", "tema": "Tema 1"})
+    # cwd inexistente no deja trabajo huérfano
+    cfg_mal = {**CFG, "trabajos": {"dir": str(tmp_path / "mal"), "candado": str(tmp_path / "gpu.lock"),
+                                   "infografia": {"cwd": str(tmp_path / "no_existe"), "comando": ["echo", "{tema}"]}}}
+    tutor_mal = Tutor(_indice(), cfg_mal)
+    assert "no válidos" in tutor_mal.ejecutar("generar_infografia", {"asignatura": "Farmacología", "tema": "Tema 1"})
+    assert "No se ha pedido" in tutor_mal.estado_trabajos()
     # el tema llega como argumento, no por una shell: ni se ejecuta ni rompe el comando
     aviso = tutor.ejecutar("generar_infografia", {"asignatura": "Farmacología", "tema": "Tema 1; rm -rf ~"})
     assert "segundo plano" in aviso
@@ -170,4 +187,7 @@ def test_listar_documentos_por_asignatura():
     tutor = _tutor(ModeloFalso())
     assert "farma.pdf" in tutor.listar_documentos("03_Farmacología")
     assert "micro.pdf" not in tutor.listar_documentos("03_Farmacología")
+    # nombre corto y sin tildes también filtra correctamente
+    assert "farma.pdf" in tutor.listar_documentos("Farmacologia")
+    assert "micro.pdf" not in tutor.listar_documentos("Farmacologia")
     assert "micro.pdf" in tutor.listar_documentos()

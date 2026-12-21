@@ -23,7 +23,9 @@ from pathlib import Path
 
 import yaml
 
-SALIDA_POR_DEFECTO = "/mnt/c/video-pipeline-data/tfm"
+SALIDA_POR_DEFECTO = (
+    "/mnt/c/video-pipeline-data/tfm" if Path("/mnt/c/video-pipeline-data").is_dir() else "datos/demo"
+)
 CONFIG_REAL = Path(__file__).resolve().parent.parent / "config.yaml"
 AVISO = "MATERIAL SINTÉTICO DE DEMOSTRACIÓN - datos ficticios, no usar para estudiar."
 CARACTERES_POR_LINEA = 95

@@ -72,7 +72,7 @@ def normalizar(datos: dict) -> dict:
         opciones = [str(o).strip() for o in p.get("opciones") or [] if str(o).strip()]
         correcta = p.get("correcta")
         if not str(p.get("pregunta") or "").strip() or len(opciones) < 2 \
-                or not isinstance(correcta, int) or not 0 <= correcta < len(opciones):
+                or type(correcta) is not int or not 0 <= correcta < len(opciones):
             continue
         minuto = str(p.get("minuto") or "").strip()
         opciones, correcta = barajar(str(p["pregunta"]).strip(), opciones, correcta)

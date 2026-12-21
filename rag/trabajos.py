@@ -21,7 +21,7 @@ from pipeline.utils import RUTA_CANDADO
 LINEAS_LOG = 4
 MAX_LISTADOS = 8
 # Ejecuta el comando y guarda su código de salida aunque el servicio se reinicie.
-ENVOLTORIO = 'flock "$CANDADO" "$@"; echo $? > "$RC"'
+ENVOLTORIO = 'flock -- "$CANDADO" "$@"; echo $? > "$RC"'
 
 
 def _dir(cfg: dict) -> Path:
@@ -35,6 +35,9 @@ def configurado(cfg: dict, tipo: str) -> bool:
 def lanzar(cfg: dict, tipo: str, descripcion: str, **huecos: str) -> dict:
     """Arranca el trabajo y devuelve su registro ({id, tipo, descripcion, inicio, log})."""
     tcfg = cfg["trabajos"][tipo]
+    cwd = tcfg.get("cwd")
+    if cwd and not Path(cwd).is_dir():
+        raise ValueError(f"el directorio de trabajo no existe: {cwd}")
     comando = [parte.format(**huecos) for parte in tcfg["comando"]]
     carpeta = _dir(cfg)
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -43,11 +46,18 @@ def lanzar(cfg: dict, tipo: str, descripcion: str, **huecos: str) -> dict:
     ident = f"{datetime.now():%Y%m%d-%H%M%S-%f}-{tipo}"
     registro = {"id": ident, "tipo": tipo, "descripcion": descripcion,
                 "inicio": datetime.now().isoformat(timespec="seconds")}
-    (carpeta / f"{ident}.json").write_text(json.dumps(registro, ensure_ascii=False), encoding="utf-8")
+    ruta_json = carpeta / f"{ident}.json"
+    ruta_log = carpeta / f"{ident}.log"
+    ruta_json.write_text(json.dumps(registro, ensure_ascii=False), encoding="utf-8")
     entorno = {**os.environ, "CANDADO": str(candado), "RC": str(carpeta / f"{ident}.rc")}
-    with open(carpeta / f"{ident}.log", "w", encoding="utf-8") as log:
-        subprocess.Popen(["bash", "-c", ENVOLTORIO, "trabajo", *comando], cwd=tcfg.get("cwd"), env=entorno,
-                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    try:
+        with open(ruta_log, "w", encoding="utf-8") as log:
+            subprocess.Popen(["bash", "-c", ENVOLTORIO, "trabajo", *comando], cwd=cwd, env=entorno,
+                             stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        ruta_json.unlink(missing_ok=True)
+        ruta_log.unlink(missing_ok=True)
+        raise
     return registro
 
 

@@ -1,5 +1,7 @@
 # Central de Estudios: tutor con agentes y RAG local
 
+[![tests](https://github.com/Fernandolean/central-estudios-tutor/actions/workflows/tests.yml/badge.svg)](https://github.com/Fernandolean/central-estudios-tutor/actions/workflows/tests.yml)
+
 **Capstone Project · Desarrollador 10x con IA (Instituto de Inteligencia Artificial) · Fernando Leandro Baladrón**
 
 Tutor de estudio para un grado con mucho material, en este caso Farmacia, con seis asignaturas. El estudiante le habla en lenguaje natural («explícame la galactosemia», «ponme un test de Microbiología», «hazme un pódcast del tema 3») y un **agente con *tool calling*** decide qué herramienta usar con **sus propios apuntes**. Responde citando documento y página y, si algo no está en el material, lo dice en vez de inventarlo.
@@ -226,7 +228,7 @@ Al aprobar la propuesta, el curso sugirió explorar dos modelos abiertos de Goog
 - **Como chat con RAG, MedGemma es una alternativa real:** el mismo acierto y la mitad o un tercio del tiempo. No se adopta aún, porque sin contexto inventa datos en 8-9 de 10 casos (Qwen, en 3-4).
 - **Su conocimiento médico no se nota** en este grado en español: sin apuntes empatan (12/18).
 
-**Límites:** bancos pequeños (40 y 18 preguntas) y una versión comunitaria cuantizada (GGUF Q4_K_M de `ggml-org`, porque la de la biblioteca de Ollama no se pudo descargar); la ficha del modelo avisa de que las conversiones pueden rendir distinto. Para repetirlo, basta poner otro `modelo_chat` en la configuración y lanzar `rag.evaluar_tfm` y `rag.evaluar_agente` como en el bloque de arriba. Los dos modelos usan los términos HAI-DEF de Google: el repositorio no los incluye.
+**Límites:** bancos pequeños (40 y 18 preguntas) y una versión comunitaria cuantizada (GGUF Q4_K_M de `ggml-org`, porque la de la biblioteca de Ollama no se pudo descargar); la ficha del modelo avisa de que las conversiones pueden rendir distinto. Para repetirlo, basta pasar `--modelo <nombre>` a `rag.evaluar_tfm` y `rag.evaluar_agente` (o cambiar `modelo_chat` en la configuración) y lanzarlos como en el bloque de arriba. Los dos modelos usan los términos HAI-DEF de Google: el repositorio no los incluye.
 
 ## Modelos: qué se probó y con qué se quedó
 
@@ -243,7 +245,7 @@ Todo corre en un portátil con una **RTX 5080 Laptop (16 GB)**. Entre septiembre
 |---|---|---|
 | **`qwen3.6:35b-a3b-opt`** ✅ | Sustituyó a los Qwen3 el 10/11/2026: mejor calidad según las pruebas publicadas por Qwen, y lee imágenes, así que hace también el trabajo del modelo de visión. Ganó la comparación con Qwen4. Ajustado a 29 capas en GPU: sin ese ajuste iba a 13 tokens/s, con él a 50. | **Definitivo para generar**: apuntes finales de cada clase, lectura de diapositivas, infografías y guiones de pódcast. |
 | **`qwen3.5:9b`** ✅ | Cabe entero en la GPU, también con 32K de contexto. | **Definitivo para responder rápido**: el tutor de este repositorio, el chat y el primer borrador de cada clase. |
-| `qwen3:8b`, `qwen3:30b-a3b`, `qwen3-vl:30b-a3b` | Los primeros modelos (septiembre de 2026), con pruebas de 24 combinaciones de capas e hilos. | Sustituidos el 10/11/2026; se conservan para volver atrás. |
+| `qwen3:8b`, `qwen3:30b-a3b`, `qwen3-vl:30b-a3b` | Los primeros modelos (septiembre de 2026), con pruebas de 24 combinaciones de capas e hilos. | Sustituidos el 10/11/2026 y eliminados del equipo el 21/12/2026. |
 | `gpt-oss:20b` | El más rápido (112 tokens/s). | Se usa para programar en local, no para estudiar. |
 | `gemma4:12b` | Probado. | Opción en el chat. |
 | MedGemma 2 E4B (Google, salud) | Comparado con `qwen3.5:9b` el 20/12/2026 (ver Evaluación): igual de preciso y más rápido como chat con RAG, peor como agente, y sin apuntes inventa más. | Candidato para el chat; no para el agente. |
@@ -312,7 +314,7 @@ Ejemplo para un cliente MCP en Windows con el proyecto en WSL:
 python -m pytest -q        # sin Ollama: el modelo y los embeddings se simulan
 ```
 
-Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado), la validación de tests, fallos y progreso, el lanzamiento de trabajos (incluido un tema con `; rm -rf ~`, que no se ejecuta), el servidor MCP, la fragmentación y el repaso espaciado.
+Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado, coincidencia sin tildes por asignatura), la API Flask (`/api/health`, `/api/chat`, `/api/chat_stream`, `/api/agente`, `/api/herramienta`, prompt anti-inyección y errores 400/502), la validación de tests, fallos y progreso, el lanzamiento seguro de trabajos (incluido un tema con `; rm -rf ~` o flags `--help`, que no se ejecutan), el servidor MCP, el almacén vectorial, la fragmentación y el repaso espaciado.
 
 ## Estructura
 
@@ -334,7 +336,11 @@ Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado
 
 ## Servicios externos
 
-Opcional: con un `.env` con clave de Azure OpenAI, el chat ofrece `gpt-4.1-mini`. Sin él, todo funciona en local.
+Opcional: copia `.env.example` a `.env` con tus credenciales de Azure OpenAI si quieres ofrecer `gpt-4.1-mini` en el chat. Sin él, todo funciona 100 % en local.
+
+## Licencia
+
+Código del proyecto bajo licencia [MIT](LICENSE). Los modelos de Ollama, Chatterbox y los modelos biomédicos evaluados conservan sus propias licencias y no se distribuyen en este repositorio.
 
 ## Desarrollo
 

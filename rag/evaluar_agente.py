@@ -52,10 +52,11 @@ CASOS_HERRAMIENTA = [
 ]
 
 
-def evaluar_caso(item: dict, indice: Indice, cfg: dict, esperada: str | None) -> dict:
+def evaluar_caso(item: dict, indice: Indice, cfg: dict, esperada: str | None,
+                 modelo: str | None = None) -> dict:
     t0 = time.perf_counter()
     try:
-        r = Tutor(indice, cfg).responder(item["pregunta"])
+        r = Tutor(indice, cfg, modelo=modelo).responder(item["pregunta"])
         error = None
     except requests.RequestException as e:
         r, error = {"respuesta": "", "pasos": [], "fuentes": [], "test": None}, f"{type(e).__name__}: {e}"
@@ -102,17 +103,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluación del tutor con agente")
     parser.add_argument("--config", required=True)
     parser.add_argument("--banco", required=True)
+    parser.add_argument("--modelo", default=None, help="Sobrescribe rag.modelo_chat de config.yaml")
     parser.add_argument("--salida", required=True)
     args = parser.parse_args()
 
     cfg = cargar_config(args.config)
     cfg.pop("trabajos", None)  # se mide qué herramienta elige, sin lanzar infografías ni pódcast reales
+    modelo = args.modelo or cfg["rag"]["modelo_chat"]
     indice = Indice.cargar(cfg["rag"]["indice_path"])
+    if not indice.fragmentos:
+        print(f"Error: el índice está vacío ({cfg['rag']['indice_path']}). Ejecuta 'python -m rag.indexar' primero.")
+        return 1
     banco = json.loads(Path(args.banco).read_text(encoding="utf-8"))["preguntas"]
-    casos = [evaluar_caso(item, indice, cfg, "buscar_apuntes") for item in banco]
-    casos += [evaluar_caso(item, indice, cfg, item["herramienta"]) for item in CASOS_HERRAMIENTA]
+    casos = [evaluar_caso(item, indice, cfg, "buscar_apuntes", modelo) for item in banco]
+    casos += [evaluar_caso(item, indice, cfg, item["herramienta"], modelo) for item in CASOS_HERRAMIENTA]
 
-    informe = {"meta": {"fecha": datetime.now().isoformat(timespec="seconds"), "modelo": cfg["rag"]["modelo_chat"],
+    informe = {"meta": {"fecha": datetime.now().isoformat(timespec="seconds"), "modelo": modelo,
                         "banco": args.banco, "indice": cfg["rag"]["indice_path"]},
                "resumen": resumir(casos), "casos": casos}
     Path(args.salida).parent.mkdir(parents=True, exist_ok=True)

@@ -97,12 +97,24 @@ panel lateral de Central de Estudio.</p>
   de la que tengas elegida en el panel lateral.
 </p>
 
+<h2>Modo tutor (agente con herramientas)</h2>
+<p>Activa <strong>🧑‍🏫 Modo tutor</strong> en la barra superior para que el modelo local elija
+automáticamente qué herramienta usar según lo que le pidas:</p>
+<ul>
+  <li><strong>Buscar en los apuntes</strong> -- responde citando documento y página, o indica si no aparece.</li>
+  <li><strong>Generar un test</strong> -- crea preguntas tipo examen de 4 opciones con las soluciones plegadas.</li>
+  <li><strong>Listar documentos</strong> -- muestra qué apuntes y guías hay indexados por asignatura.</li>
+  <li><strong>Mis fallos y progreso</strong> -- consulta las preguntas pendientes de repaso espaciado y tu avance.</li>
+  <li><strong>Infografías, pódcast y estado</strong> -- lanza en segundo plano fichas visuales o pódcast a dos voces y comprueba cuándo terminan.</li>
+</ul>
+
 <h2>Modelos disponibles</h2>
 <ul>
-  <li><strong>qwen3.5:9b</strong> -- el más rápido, recomendado.</li>
+  <li><strong>qwen3.5:9b</strong> -- el más rápido, recomendado (y predeterminado para el Modo tutor).</li>
   <li><strong>gemma4:12b</strong> -- algo más grande, sigue siendo rápido.</li>
   <li><strong>gpt-oss:20b</strong> -- razona antes de responder, normal que tarde algo más.</li>
-  <li><strong>qwen3.6:35b-a3b-opt</strong> -- el más preciso, algo más lento que qwen3.5:9b.</li>
+  <li><strong>qwen3.6:35b-a3b-opt</strong> -- el más preciso en local, algo más lento que qwen3.5:9b.</li>
+  <li><strong>gpt-4.1-mini (Azure, opcional)</strong> -- solo aparece en el chat RAG si configuras un archivo <code>.env</code> con tus credenciales de Azure OpenAI.</li>
 </ul>
 
 <h2>Conversaciones guardadas</h2>
