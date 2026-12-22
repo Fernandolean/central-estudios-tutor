@@ -115,9 +115,34 @@ button { font-family: inherit; }
 .fuentes { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; }
 .fuente-chip {
   font-size: 11px; font-family: "IBM Plex Mono", monospace; background: var(--accent2-soft);
-  color: var(--accent2); padding: 3px 8px; border-radius: 10px;
-  white-space: normal; overflow-wrap: anywhere; max-width: 100%;
+  color: var(--accent2); padding: 3px 9px; border-radius: 10px; border: 1px solid transparent;
+  white-space: normal; overflow-wrap: anywhere; max-width: 100%; cursor: pointer;
 }
+.fuente-chip:hover { border-color: var(--accent2); }
+.fuente-dialog {
+  max-width: 640px; width: 92vw; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); padding: 18px 20px; box-shadow: var(--shadow);
+}
+.fuente-dialog::backdrop { background: rgba(0,0,0,.45); }
+.fuente-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.fuente-dialog-head h4 { margin: 0; font-size: 15px; }
+.fuente-dialog-meta { font-size: 12px; color: var(--text-dim); margin-bottom: 12px; font-family: "IBM Plex Mono", monospace; }
+.fuente-dialog-texto {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 14px; font-size: 13.5px; white-space: pre-wrap; max-height: 50vh; overflow-y: auto;
+}
+.fuente-dialog-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.btn-sec {
+  padding: 7px 13px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 13px; text-decoration: none;
+}
+.btn-sec:hover { border-color: var(--accent); }
+#cancelar {
+  display: none; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-dim); font-weight: 600; cursor: pointer; font-size: 13px;
+}
+#cancelar.visible { display: inline-block; }
+#cancelar:hover { border-color: var(--accent); color: var(--text); }
 
 .form-bar { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--bg); padding: 14px 16px; display: flex; justify-content: center; }
 .form-inner { max-width: 820px; width: 100%; display: flex; gap: 10px; }
@@ -152,8 +177,24 @@ button { font-family: inherit; }
 .pasos { margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
 .paso-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--accent2-soft); color: var(--accent2); }
 .test { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.test-pregunta { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--surface-2); }
+.test-pregunta { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
 .test-pregunta ol { margin: 6px 0 0 18px; }
+.test-opciones { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.test-opcion {
+  display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-radius: 8px;
+  cursor: pointer; font-size: 13.5px; border: 1px solid transparent;
+}
+.test-opcion:hover { background: var(--surface); border-color: var(--border); }
+.test-opcion.ok { background: var(--accent2-soft); border-color: var(--accent2); font-weight: 600; }
+.test-opcion.mal { background: #fbe9e7; border-color: #c62828; color: #7f1d1d; }
+.test-acciones { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.btn-corregir {
+  padding: 7px 14px; border-radius: 10px; border: none; background: var(--accent);
+  color: var(--accent-ink); font-weight: 600; cursor: pointer; font-size: 13px;
+}
+.btn-corregir:disabled { opacity: .55; cursor: default; }
+.test-resumen { font-size: 13px; font-weight: 600; color: var(--accent2); }
+.test-feedback { margin-top: 6px; font-size: 12.5px; color: var(--text-dim); }
 .test-pregunta details { margin-top: 6px; font-size: 13px; color: var(--text-dim); }
 .test-pregunta .correcta { color: var(--accent2); font-weight: 600; }
 </style>
@@ -178,7 +219,7 @@ button { font-family: inherit; }
         <span class="sub">local, no sale de tu ordenador</span>
       </div>
       <div class="topbar-right">
-        <label class="modo-tutor" title="El tutor (agente) decide qué herramienta usar: buscar en tus apuntes, generar un test, consultar tus fallos o progreso, listar documentos o lanzar infografías y pódcast en segundo plano. Solo modelos locales; no usa el filtro de asignaturas."><input type="checkbox" id="modo-tutor"> 🧑‍🏫 Modo tutor</label>
+        <label class="modo-tutor" title="El tutor (agente) decide qué herramienta usar: buscar en tus apuntes, generar un test interactivo, consultar tus fallos o progreso, listar documentos o lanzar infografías y pódcast en segundo plano. Respeta el filtro de asignaturas y el historial de la conversación (solo modelos locales)."><input type="checkbox" id="modo-tutor"> 🧑‍🏫 Modo tutor</label>
         <select id="modelo"></select>
         <a href="/ayuda">❓ Ayuda</a>
       </div>
@@ -186,22 +227,44 @@ button { font-family: inherit; }
 
     <div class="asignaturas-bar" id="asignaturas-bar" aria-label="Filtrar por asignatura"></div>
 
-    <div class="chat-wrap" id="chat"></div>
+    <div class="chat-wrap" id="chat" aria-live="polite"></div>
 
     <div class="form-bar">
       <form class="form-inner" id="form">
         <textarea id="pregunta" rows="1" placeholder="Pregunta algo..." autofocus></textarea>
+        <button type="button" id="cancelar">Cancelar</button>
         <button type="submit" id="enviar">Enviar</button>
       </form>
     </div>
   </div>
 </div>
 
+<dialog class="fuente-dialog" id="fuente-dialog" aria-labelledby="fuente-dialog-titulo">
+  <div class="fuente-dialog-head">
+    <h4 id="fuente-dialog-titulo">Fuente</h4>
+    <button type="button" class="btn-sec" id="fuente-dialog-cerrar" aria-label="Cerrar">✕</button>
+  </div>
+  <div class="fuente-dialog-meta" id="fuente-dialog-meta"></div>
+  <div class="fuente-dialog-texto" id="fuente-dialog-texto"></div>
+  <div class="fuente-dialog-foot">
+    <a class="btn-sec" id="fuente-dialog-abrir" href="#" target="_blank" rel="noopener" hidden>Abrir documento ↗</a>
+    <button type="button" class="btn-sec" id="fuente-dialog-ok">Cerrar</button>
+  </div>
+</dialog>
+
 <script>
 const chat = document.getElementById('chat');
 const form = document.getElementById('form');
 const input = document.getElementById('pregunta');
 const btn = document.getElementById('enviar');
+const btnCancelar = document.getElementById('cancelar');
+const fuenteDialog = document.getElementById('fuente-dialog');
+const fuenteTitulo = document.getElementById('fuente-dialog-titulo');
+const fuenteMeta = document.getElementById('fuente-dialog-meta');
+const fuenteTexto = document.getElementById('fuente-dialog-texto');
+const fuenteAbrir = document.getElementById('fuente-dialog-abrir');
+document.getElementById('fuente-dialog-cerrar').addEventListener('click', () => fuenteDialog.close());
+document.getElementById('fuente-dialog-ok').addEventListener('click', () => fuenteDialog.close());
 const modeloSelect = document.getElementById('modelo');
 const listaConv = document.getElementById('lista-conv');
 const sidebar = document.getElementById('sidebar');
@@ -440,16 +503,41 @@ function anadirMensaje(rol, texto) {
   return burbuja;
 }
 
+async function abrirFuente(f) {
+  const sufijo = f.nombre && f.nombre.toLowerCase().endsWith('.pptx') ? 'diapositiva' : 'pág.';
+  fuenteTitulo.textContent = f.nombre || 'Fuente';
+  fuenteMeta.textContent = (f.asignatura || '') + (f.pagina ? ` · ${sufijo} ${f.pagina}` : '') + (f.score != null ? ` · similitud ${f.score}` : '');
+  fuenteTexto.textContent = f.extracto || 'Cargando extracto verificado...';
+  fuenteAbrir.hidden = true;
+  if (f.doc_id) {
+    const esPdf = f.nombre && f.nombre.toLowerCase().endsWith('.pdf');
+    fuenteAbrir.href = `/api/documento/${encodeURIComponent(f.doc_id)}` + (esPdf && f.pagina ? `#page=${f.pagina}` : '');
+    fuenteAbrir.hidden = false;
+  }
+  fuenteDialog.showModal();
+  if (f.frag_id) {
+    try {
+      const r = await fetch(`/api/fuente/${encodeURIComponent(f.frag_id)}`);
+      if (r.ok) {
+        const datos = await r.json();
+        fuenteTexto.textContent = datos.texto || fuenteTexto.textContent;
+      }
+    } catch {}
+  }
+}
+
 function anadirFuentes(burbuja, fuentes) {
   if (!fuentes || !fuentes.length) return;
   const cont = document.createElement('div');
   cont.className = 'fuentes';
   fuentes.forEach((f) => {
-    const chip = document.createElement('span');
+    const chip = document.createElement('button');
+    chip.type = 'button';
     chip.className = 'fuente-chip';
     const sufijo = f.nombre && f.nombre.toLowerCase().endsWith('.pptx') ? 'diap.' : 'pág.';
     chip.textContent = f.nombre + (f.pagina ? ` (${sufijo} ${f.pagina})` : '');
-    chip.title = f.asignatura + ' · similitud ' + f.score;
+    chip.title = `${f.asignatura} · similitud ${f.score} · clic para ver extracto y abrir documento`;
+    chip.addEventListener('click', () => abrirFuente(f));
     cont.appendChild(chip);
   });
   burbuja.appendChild(cont);
@@ -493,48 +581,166 @@ function anadirPasos(burbuja, pasos) {
   burbuja.prepend(cont);
 }
 
-function anadirTest(burbuja, test) {
+function anadirTest(burbuja, test, testId, msgRef) {
   if (!test || !test.length) return;
   const cont = document.createElement('div');
   cont.className = 'test';
+  const grupoBase = 't_' + Math.random().toString(36).slice(2, 8);
+  const selecciones = {};
+  const cajas = [];
+  const yaCorregido = msgRef && msgRef.correccion ? msgRef.correccion : null;
+
   test.forEach((p, i) => {
     const caja = document.createElement('div');
     caja.className = 'test-pregunta';
     const enunciado = document.createElement('strong');
     enunciado.textContent = `${i + 1}. ${p.pregunta}`;
-    const lista = document.createElement('ol');
-    lista.type = 'A';
-    p.opciones.forEach((o) => { const li = document.createElement('li'); li.textContent = o; lista.appendChild(li); });
-    const solucion = document.createElement('details');
-    const resumen = document.createElement('summary');
-    resumen.textContent = 'Ver solución';
-    const correcta = document.createElement('div');
-    correcta.className = 'correcta';
-    correcta.textContent = `${'ABCD'[p.correcta]}) ${p.opciones[p.correcta]}`;
-    const explicacion = document.createElement('div');
-    explicacion.textContent = p.explicacion + (p.fuente ? ` (${p.fuente})` : '');
-    solucion.append(resumen, correcta, explicacion);
-    caja.append(enunciado, lista, solucion);
+    caja.appendChild(enunciado);
+
+    const opcionesDiv = document.createElement('div');
+    opcionesDiv.className = 'test-opciones';
+    const det = yaCorregido && yaCorregido.detalle ? yaCorregido.detalle[i] : null;
+    const labels = [];
+
+    p.opciones.forEach((o, j) => {
+      const lab = document.createElement('label');
+      lab.className = 'test-opcion';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = `${grupoBase}_${i}`;
+      radio.value = String(j);
+      if (det) {
+        radio.disabled = true;
+        if (det.elegida === j) radio.checked = true;
+        if (j === det.correcta) lab.classList.add('ok');
+        else if (det.elegida === j && !det.acierto) lab.classList.add('mal');
+      } else {
+        radio.addEventListener('change', () => { selecciones[String(i)] = j; });
+      }
+      const txt = document.createElement('span');
+      txt.textContent = `${'ABCD'[j]}) ${o}`;
+      lab.append(radio, txt);
+      opcionesDiv.appendChild(lab);
+      labels.push({ lab, radio });
+    });
+    caja.appendChild(opcionesDiv);
+
+    const fb = document.createElement('div');
+    fb.className = 'test-feedback';
+    if (det) {
+      fb.textContent = `${det.acierto ? '✅ Correcta' : '❌ Incorrecta'} — ${det.explicacion || p.explicacion}` +
+        ((det.fuente || p.fuente) ? ` (${det.fuente || p.fuente})` : '');
+      caja.appendChild(fb);
+    } else if (!testId) {
+      const solucion = document.createElement('details');
+      const resumen = document.createElement('summary');
+      resumen.textContent = 'Ver solución';
+      const correcta = document.createElement('div');
+      correcta.className = 'correcta';
+      correcta.textContent = `${'ABCD'[p.correcta]}) ${p.opciones[p.correcta]}`;
+      const explicacion = document.createElement('div');
+      explicacion.textContent = p.explicacion + (p.fuente ? ` (${p.fuente})` : '');
+      solucion.append(resumen, correcta, explicacion);
+      caja.appendChild(solucion);
+    }
     cont.appendChild(caja);
+    cajas.push({ caja, labels, p });
   });
+
+  if (testId) {
+    const acciones = document.createElement('div');
+    acciones.className = 'test-acciones';
+    const btnCorr = document.createElement('button');
+    btnCorr.type = 'button';
+    btnCorr.className = 'btn-corregir';
+    btnCorr.textContent = yaCorregido ? 'Corregido y guardado' : 'Corregir y guardar progreso';
+    btnCorr.disabled = Boolean(yaCorregido);
+    const resSpan = document.createElement('span');
+    resSpan.className = 'test-resumen';
+    if (yaCorregido) {
+      resSpan.textContent = `Resultado: ${yaCorregido.aciertos}/${yaCorregido.total} aciertos` +
+        (yaCorregido.fallos ? ` · ${yaCorregido.fallos} fallo(s) en mis_fallos` : ' · ¡pleno!');
+    }
+    btnCorr.addEventListener('click', async () => {
+      btnCorr.disabled = true;
+      btnCorr.textContent = 'Corrigiendo...';
+      try {
+        const r = await fetch('/api/test/corregir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ test_id: testId, respuestas: selecciones }),
+        });
+        const datos = await r.json();
+        if (!r.ok) throw new Error(datos.error || 'HTTP ' + r.status);
+        datos.detalle.forEach((d, idx) => {
+          const item = cajas[idx];
+          if (!item) return;
+          item.labels.forEach(({ lab, radio }, j) => {
+            radio.disabled = true;
+            if (j === d.correcta) lab.classList.add('ok');
+            else if (d.elegida === j && !d.acierto) lab.classList.add('mal');
+          });
+          const fb = document.createElement('div');
+          fb.className = 'test-feedback';
+          fb.textContent = `${d.acierto ? '✅ Correcta' : '❌ Incorrecta'} — ${d.explicacion}` +
+            (d.fuente ? ` (${d.fuente})` : '');
+          item.caja.appendChild(fb);
+        });
+        btnCorr.textContent = 'Corregido y guardado';
+        resSpan.textContent = `Resultado: ${datos.aciertos}/${datos.total} aciertos` +
+          (datos.fallos ? ` · ${datos.fallos} fallo(s) en mis_fallos` : ' · ¡pleno!');
+        if (msgRef) { msgRef.correccion = datos; guardarEstado(); }
+      } catch (err) {
+        btnCorr.disabled = false;
+        btnCorr.textContent = 'Reintentar corrección';
+        resSpan.textContent = 'Error al corregir: ' + err.message;
+      }
+    });
+    acciones.append(btnCorr, resSpan);
+    cont.appendChild(acciones);
+  }
   burbuja.appendChild(cont);
 }
 
-async function preguntarAlTutor(pregunta, burbuja) {
+function historialReciente(conv) {
+  if (!conv || !Array.isArray(conv.mensajes)) return [];
+  // Excluye el último mensaje (la pregunta recién añadida) y limita a los últimos 6 turnos
+  return conv.mensajes.slice(0, -1).slice(-6).map((m) => ({
+    rol: m.rol === 'user' ? 'user' : 'asistente',
+    texto: String(m.texto || '').slice(0, 600),
+  }));
+}
+
+async function preguntarAlTutor(pregunta, burbuja, historial, signal) {
   const r = await fetch('/api/agente', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pregunta, modelo: modeloSelect.value }),
-    signal: AbortSignal.timeout(TUTOR_TIMEOUT_MS),
+    body: JSON.stringify({
+      pregunta,
+      modelo: modeloSelect.value,
+      asignaturas: Array.from(asignaturasSeleccion),
+      historial,
+    }),
+    signal,
   });
   const datos = await r.json();
   if (!r.ok) throw new Error(datos.error || 'HTTP ' + r.status);
   burbuja.classList.remove('cargando');
   burbuja.innerHTML = formatearMarkdownLigero(datos.respuesta);
+  const msgObj = {
+    rol: 'asistente',
+    texto: datos.respuesta,
+    fuentes: datos.fuentes,
+    pasos: datos.pasos,
+    test: datos.test,
+    test_id: datos.test_id || null,
+    modelo: datos.modelo,
+    proveedor: datos.proveedor,
+  };
   anadirPasos(burbuja, datos.pasos);
-  anadirTest(burbuja, datos.test);
+  anadirTest(burbuja, datos.test, datos.test_id, msgObj);
   anadirFuentes(burbuja, datos.fuentes);
-  return { rol: 'asistente', texto: datos.respuesta, fuentes: datos.fuentes, pasos: datos.pasos, test: datos.test, modelo: datos.modelo };
+  return msgObj;
 }
 
 function renderConversacion() {
@@ -553,7 +759,7 @@ function renderConversacion() {
     if (m.rol === 'asistente') {
       burbuja.innerHTML = formatearMarkdownLigero(m.texto);
       anadirPasos(burbuja, m.pasos);
-      anadirTest(burbuja, m.test);
+      anadirTest(burbuja, m.test, m.test_id, m);
       anadirFuentes(burbuja, m.fuentes);
     }
   }
@@ -561,9 +767,13 @@ function renderConversacion() {
 }
 
 // ---------------------------------------------------------------------
-// Envío de pregunta con streaming (NDJSON de /api/chat_stream)
+// Envío de pregunta con streaming (NDJSON de /api/chat_stream) y cancelación
 // ---------------------------------------------------------------------
 let enviando = false;
+let abortActual = null;
+btnCancelar.addEventListener('click', () => {
+  if (abortActual) abortActual.abort();
+});
 
 async function enviarPregunta(pregunta) {
   let conv = conversacionActiva();
@@ -579,8 +789,13 @@ async function enviarPregunta(pregunta) {
   guardarEstado();
   renderSidebar();
 
+  const historial = historialReciente(conv);
   const burbujaAsist = anadirMensaje('asistente', 'Buscando en tus apuntes...');
   burbujaAsist.classList.add('cargando');
+
+  abortActual = new AbortController();
+  const timerAbort = setTimeout(() => abortActual && abortActual.abort(), TUTOR_TIMEOUT_MS);
+  btnCancelar.classList.add('visible');
 
   let textoAcumulado = '';
   let fuentesRecibidas = [];
@@ -588,14 +803,19 @@ async function enviarPregunta(pregunta) {
   let primerTrozo = true;
 
   if (tutorCheck.checked) {
-    burbujaAsist.textContent = 'El tutor está pensando qué hacer...';
+    burbujaAsist.textContent = 'El tutor está pensando qué herramienta usar...';
     try {
-      conv.mensajes.push(await preguntarAlTutor(pregunta, burbujaAsist));
+      conv.mensajes.push(await preguntarAlTutor(pregunta, burbujaAsist, historial, abortActual.signal));
     } catch (err) {
       burbujaAsist.classList.remove('cargando');
-      burbujaAsist.textContent = 'Error del tutor: ' + err.message;
+      const cancelado = err.name === 'AbortError';
+      burbujaAsist.textContent = cancelado ? 'Consulta cancelada.' : ('Error del tutor: ' + err.message);
+      if (!input.value.trim()) input.value = pregunta;
       conv.mensajes.push({ rol: 'asistente', texto: burbujaAsist.textContent, fuentes: [] });
     } finally {
+      clearTimeout(timerAbort);
+      abortActual = null;
+      btnCancelar.classList.remove('visible');
       conv.actualizado = Date.now();
       guardarEstado();
       renderSidebar();
@@ -611,7 +831,9 @@ async function enviarPregunta(pregunta) {
         pregunta,
         modelo: modeloSelect.value,
         asignaturas: Array.from(asignaturasSeleccion),
+        historial,
       }),
+      signal: abortActual.signal,
     });
     if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
 
@@ -649,10 +871,15 @@ async function enviarPregunta(pregunta) {
     conv.mensajes.push({ rol: 'asistente', texto: textoAcumulado, fuentes: fuentesRecibidas, modelo: modeloUsado });
   } catch (err) {
     burbujaAsist.classList.remove('cargando');
-    const mensajeError = 'Error de conexión: ' + err.message;
+    const cancelado = err.name === 'AbortError';
+    const mensajeError = cancelado ? 'Consulta cancelada.' : ('Error de conexión: ' + err.message);
+    if (!input.value.trim()) input.value = pregunta;
     burbujaAsist.textContent = textoAcumulado ? textoAcumulado + '\n\n[' + mensajeError + ']' : mensajeError;
     conv.mensajes.push({ rol: 'asistente', texto: textoAcumulado || mensajeError, fuentes: fuentesRecibidas });
   } finally {
+    clearTimeout(timerAbort);
+    abortActual = null;
+    btnCancelar.classList.remove('visible');
     conv.actualizado = Date.now();
     guardarEstado();
     renderSidebar();

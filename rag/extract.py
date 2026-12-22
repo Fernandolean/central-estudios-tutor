@@ -71,11 +71,18 @@ def extraer_pdf_paginas(path: Path, max_paginas: int = 200) -> list[tuple[int, s
         return []
     try:
         reader = PdfReader(str(path))
-    except Exception:
+    except Exception as e:
+        log.warning("No se pudo abrir PDF %s: %s", path.name, e)
         return []
+    total_paginas = len(reader.pages)
+    if max_paginas and total_paginas > max_paginas:
+        log.warning(
+            "PDF %s tiene %d páginas; se truncará a las primeras %d (ajusta rag.max_paginas_pdf si hace falta).",
+            path.name, total_paginas, max_paginas,
+        )
     paginas = []
     for i, pagina in enumerate(reader.pages):
-        if i >= max_paginas:
+        if max_paginas and i >= max_paginas:
             break
         try:
             texto = pagina.extract_text() or ""
@@ -127,13 +134,21 @@ def extraer_pptx_diapositivas(path: Path) -> list[tuple[int, str]]:
 
 
 def extraer_docx(path: Path) -> str:
+    """Extrae párrafos y tablas de un documento DOCX (MEJ-13)."""
     if docx_lib is None:
         return ""
     try:
         d = docx_lib.Document(str(path))
-    except Exception:
+    except Exception as e:
+        log.warning("No se pudo abrir DOCX %s: %s", path.name, e)
         return ""
-    return "\n".join(p.text for p in d.paragraphs)
+    bloques = [p.text for p in d.paragraphs if p.text and p.text.strip()]
+    for tabla in d.tables:
+        for fila in tabla.rows:
+            celdas = [c.text.strip().replace("\n", " ") for c in fila.cells]
+            if any(celdas):
+                bloques.append(" | ".join(celdas))
+    return "\n".join(bloques)
 
 
 def _quitar_html(html: str) -> str:
@@ -155,7 +170,7 @@ def extraer_texto_plano(path: Path) -> str:
         return ""
 
 
-def extraer_paginas(path: Path) -> list[tuple[int | None, str]]:
+def extraer_paginas(path: Path, max_paginas_pdf: int = 200) -> list[tuple[int | None, str]]:
     """Devuelve [(numero_pagina_o_None, texto), ...] según el formato:
     - .pdf: una entrada por página (con OCR de respaldo en páginas vacías).
     - .pptx: una entrada por diapositiva.
@@ -163,7 +178,7 @@ def extraer_paginas(path: Path) -> list[tuple[int | None, str]]:
       concepto de "página" fiable en esos formatos)."""
     ext = path.suffix.lower()
     if ext == ".pdf":
-        return extraer_pdf_paginas(path)
+        return extraer_pdf_paginas(path, max_paginas=max_paginas_pdf)
     if ext == ".pptx":
         return extraer_pptx_diapositivas(path)
     if ext == ".docx":

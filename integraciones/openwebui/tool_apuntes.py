@@ -1,7 +1,7 @@
 """
 title: Apuntes de Farmacia
 description: Busca en los apuntes de FARMACIA3, fallos y progreso, simulacros tipo test, e infografías y pódcast en segundo plano. Llama al servicio RAG local (video-rag, puerto 5001).
-version: 1.1
+version: 1.2
 """
 
 # Herramienta de Open WebUI (FerChatIA). La lógica vive en
@@ -57,6 +57,14 @@ class Tools:
         """
         return (await _herramienta("buscar_apuntes", {"consulta": consulta}))["resultado"]
 
+    async def listar_documentos(self, asignatura: str = "") -> str:
+        """
+        Lista los documentos indexados (apuntes, guías, transcripciones) de una asignatura o de todas.
+        :param asignatura: Asignatura opcional. Vacío para todas.
+        """
+        argumentos = {"asignatura": asignatura} if asignatura else {}
+        return (await _herramienta("listar_documentos", argumentos))["resultado"]
+
     async def mis_fallos(self, asignatura: str = "") -> str:
         """
         Preguntas que el estudiante ha fallado en sus exámenes de repaso y que aún no domina, con la respuesta correcta y cuántas tocan hoy.
@@ -75,6 +83,14 @@ class Tools:
         if r.get("test") and __event_emitter__:
             await __event_emitter__({"type": "message", "data": {"content": _test_markdown(r["test"])}})
         return r["resultado"]
+
+    async def generar_test(self, tema: str, n: int = 5, __event_emitter__=None) -> str:
+        """
+        Alias compatible de crear_simulacro: genera un test de opción múltiple (4 opciones) sobre un tema a partir de los apuntes.
+        :param tema: Tema del test.
+        :param n: Número de preguntas, de 1 a 10.
+        """
+        return await self.crear_simulacro(tema=tema, n=n, __event_emitter__=__event_emitter__)
 
     async def consultar_progreso(self, asignatura: str = "") -> str:
         """

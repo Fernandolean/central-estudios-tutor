@@ -17,7 +17,7 @@ import uuid
 from pathlib import Path
 
 import requests
-from flask import Flask, Response, g, jsonify, render_template, request, stream_with_context
+from flask import Flask, Response, g, jsonify, render_template, request, send_file, stream_with_context
 
 CONFIG_POR_DEFECTO = str(Path(__file__).resolve().parent.parent / "config.yaml")
 
@@ -25,7 +25,7 @@ from pipeline import azure_openai
 from pipeline.ollama_client import chat_text, chat_text_stream
 from pipeline.utils import cargar_config, get_logger
 from . import trabajos
-from .agente import Tutor
+from .agente import MAX_CHARS_TURNO, MAX_TURNOS_HISTORIAL, Tutor
 from .catalogo import (
     ASIGNATURAS_INFO,
     MODELO_AZURE,
@@ -37,7 +37,8 @@ from .catalogo import (
     modelos_locales_de,
 )
 from .embeddings import embeber_uno
-from .store import Indice, IndiceError, etiqueta_fuente as _etiqueta_fuente
+from .store import Indice, IndiceError, etiqueta_fuente as _etiqueta_fuente, id_documento, id_fragmento
+from .tests_tutor import corregir_test_tutor
 
 log = get_logger("rag.app")
 
@@ -76,13 +77,24 @@ _cfg = None
 _indice = None
 
 
-def _construir_prompt(pregunta: str, fragmentos: list[tuple]) -> str:
+def _construir_prompt(pregunta: str, fragmentos: list[tuple], historial: list[dict] | None = None) -> str:
     bloques = []
     for frag, score in fragmentos:
         bloques.append(f"[Fuente: {_etiqueta_fuente(frag)}]\n{frag.texto}")
     contexto = "\n\n---\n\n".join(bloques)
+    prefijo_hist = ""
+    if historial:
+        lineas_hist = []
+        for t in historial[-MAX_TURNOS_HISTORIAL:]:
+            etiqueta = "Estudiante" if t["rol"] == "user" else "Asistente"
+            lineas_hist.append(f"{etiqueta}: {t['texto'][:MAX_CHARS_TURNO]}")
+        if lineas_hist:
+            prefijo_hist = (
+                "Conversación previa (solo para resolver referencias; la evidencia debe salir de <fragmentos>):\n"
+                "<historial>\n" + "\n".join(lineas_hist) + "\n</historial>\n\n"
+            )
     return (
-        f"Contexto (fragmentos de tus apuntes):\n\n<fragmentos>\n{contexto}\n</fragmentos>\n\n"
+        f"{prefijo_hist}Contexto (fragmentos de tus apuntes):\n\n<fragmentos>\n{contexto}\n</fragmentos>\n\n"
         f"Pregunta: {pregunta}"
     )
 
@@ -173,6 +185,28 @@ def _validar_campo_asignaturas(datos: dict) -> tuple[list[str] | None, tuple | N
     return asigs, None
 
 
+def _validar_campo_historial(datos: dict) -> tuple[list[dict] | None, tuple | None]:
+    hist = datos.get("historial")
+    if hist is None:
+        return None, None
+    if not isinstance(hist, list) or len(hist) > 20:
+        return None, _error_json("El campo 'historial' debe ser una lista (máximo 20 turnos).", "entrada_invalida", 400)
+    limpio = []
+    for t in hist:
+        if not isinstance(t, dict):
+            return None, _error_json("Cada turno del historial debe ser un objeto.", "entrada_invalida", 400)
+        rol = t.get("rol") or t.get("role")
+        texto = t.get("texto") if "texto" in t else t.get("content")
+        if rol not in ("user", "asistente", "assistant") or not isinstance(texto, str):
+            return None, _error_json("Turno de historial con rol o texto inválido.", "entrada_invalida", 400)
+        if texto.strip():
+            limpio.append({
+                "rol": "asistente" if rol in ("asistente", "assistant") else "user",
+                "texto": texto.strip()[:MAX_CHARS_TURNO],
+            })
+    return limpio[-MAX_TURNOS_HISTORIAL:], None
+
+
 def _resolver_asignaturas(solicitadas, cfg: dict | None = None) -> set[str] | None:
     if not solicitadas:
         return None
@@ -215,14 +249,27 @@ def _modelos_info(cfg: dict | None = None, comprobar_ollama: bool = False) -> li
     return lista
 
 
-def _buscar_contexto(pregunta: str, asignaturas: set[str] | None, cfg: dict, indice: Indice):
+def _buscar_contexto(
+    pregunta: str,
+    asignaturas: set[str] | None,
+    cfg: dict,
+    indice: Indice,
+    historial: list[dict] | None = None,
+):
     rcfg = cfg["rag"]
-    vector = embeber_uno(pregunta, rcfg["modelo_embeddings"], cfg["ollama"]["host"], keep_alive="30m")
+    # Si hay historial breve, las consultas de seguimiento cortas ("¿y sus efectos?")
+    # conservan el tema previo al embeber sin pisar la pregunta actual.
+    consulta_emb = pregunta
+    if historial and len(pregunta) < 90:
+        ultimo_user = next((t["texto"] for t in reversed(historial) if t["rol"] == "user"), "")
+        if ultimo_user:
+            consulta_emb = f"{ultimo_user[:160]} — {pregunta}"
+    vector = embeber_uno(consulta_emb, rcfg["modelo_embeddings"], cfg["ollama"]["host"], keep_alive="30m")
     resultados = indice.buscar(vector, top_k=rcfg.get("top_k", 6), asignaturas=asignaturas)
     if not resultados:
         return None, None
 
-    prompt = _construir_prompt(pregunta, resultados)
+    prompt = _construir_prompt(pregunta, resultados, historial=historial)
     fuentes = []
     vistas = set()
     for frag, score in resultados:
@@ -230,11 +277,15 @@ def _buscar_contexto(pregunta: str, asignaturas: set[str] | None, cfg: dict, ind
         if clave in vistas:
             continue
         vistas.add(clave)
+        extracto = frag.texto[:320].strip() + ("…" if len(frag.texto) > 320 else "")
         fuentes.append({
+            "frag_id": id_fragmento(frag),
+            "doc_id": id_documento(frag),
             "nombre": frag.nombre_mostrar,
             "pagina": frag.pagina,
             "asignatura": frag.asignatura,
             "score": round(score, 3),
+            "extracto": extracto,
         })
     return prompt, fuentes
 
@@ -401,6 +452,9 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
         asigs_req, err = _validar_campo_asignaturas(datos)
         if err:
             return err
+        historial, err = _validar_campo_historial(datos)
+        if err:
+            return err
 
         cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
         modelo_chat, proveedor = _resolver_modelo(modelo_req, cfg_actual)
@@ -408,7 +462,7 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
 
         t_busq = time.monotonic()
         try:
-            prompt, fuentes = _buscar_contexto(pregunta, asignaturas, cfg_actual, idx_actual)
+            prompt, fuentes = _buscar_contexto(pregunta, asignaturas, cfg_actual, idx_actual, historial=historial)
         except IndiceError as e:
             return _error_json(str(e), "indice_incompatible", 503)
         except requests.Timeout as e:
@@ -473,6 +527,9 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
         asigs_req, err = _validar_campo_asignaturas(datos)
         if err:
             return err
+        historial, err = _validar_campo_historial(datos)
+        if err:
+            return err
 
         cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
         modelo_chat, proveedor = _resolver_modelo(modelo_req, cfg_actual)
@@ -481,7 +538,7 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
 
         def generar():
             try:
-                prompt, fuentes = _buscar_contexto(pregunta, asignaturas, cfg_actual, idx_actual)
+                prompt, fuentes = _buscar_contexto(pregunta, asignaturas, cfg_actual, idx_actual, historial=historial)
             except IndiceError as e:
                 yield json.dumps({"tipo": "error", "codigo": "indice_incompatible", "mensaje": str(e)}) + "\n"
                 return
@@ -542,13 +599,22 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
         modelo_req, err = _validar_campo_modelo(datos)
         if err:
             return err
+        asigs_req, err = _validar_campo_asignaturas(datos)
+        if err:
+            return err
+        historial, err = _validar_campo_historial(datos)
+        if err:
+            return err
 
         cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
         permitidos_locales = {m["id"] for m in modelos_locales_de(cfg_actual)}
         modelo = modelo_req if modelo_req in permitidos_locales else cfg_actual["rag"]["modelo_chat"]
+        asignaturas = _resolver_asignaturas(asigs_req, cfg_actual)
 
         try:
-            res = Tutor(idx_actual, cfg_actual, modelo).responder(pregunta)
+            res = Tutor(idx_actual, cfg_actual, modelo, asignaturas_filtro=asignaturas).responder(
+                pregunta, historial=historial
+            )
         except IndiceError as e:
             return _error_json(str(e), "indice_incompatible", 503)
         except requests.Timeout as e:
@@ -590,7 +656,83 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
         except requests.RequestException as e:
             log.warning("[%s] Fallo en herramienta %s: %s", g.request_id, nombre, e)
             return _error_json("Ollama no respondió al ejecutar la herramienta.", "proveedor_no_disponible", 502)
-        return jsonify({"resultado": resultado, "test": tutor.test})
+        return jsonify({"resultado": resultado, "test": tutor.test, "test_id": tutor.test_id})
+
+    @flask_app.route("/api/fuente/<frag_id>")
+    def api_fuente(frag_id: str):
+        """Devuelve el fragmento exacto verificado por su identificador estable (MEJ-16)."""
+        idx_actual = obtener_indice()
+        frag = idx_actual.obtener_fragmento(frag_id) if idx_actual else None
+        if not frag:
+            return _error_json("Fragmento no encontrado en el índice activo.", "no_encontrado", 404)
+        return jsonify({
+            "frag_id": id_fragmento(frag),
+            "doc_id": id_documento(frag),
+            "nombre": frag.nombre_mostrar,
+            "etiqueta": _etiqueta_fuente(frag),
+            "pagina": frag.pagina,
+            "asignatura": frag.asignatura,
+            "texto": frag.texto,
+        })
+
+    @flask_app.route("/api/documento/<doc_id>")
+    def api_documento(doc_id: str):
+        """Sirve un documento indexado por su doc_id, estrictamente dentro de la biblioteca
+        configurada (sin aceptar rutas arbitrarias del cliente, MEJ-16)."""
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        frag = idx_actual.obtener_archivo_documento(doc_id) if idx_actual else None
+        if not frag:
+            return _error_json("Documento no encontrado en el índice activo.", "no_encontrado", 404)
+        raiz_str = ((cfg_actual or {}).get("farmacia3") or {}).get("raiz")
+        if not raiz_str:
+            return _error_json("Biblioteca de apuntes no configurada.", "no_encontrado", 404)
+        raiz = Path(raiz_str).resolve()
+        archivo = Path(frag.archivo).resolve()
+        try:
+            archivo.relative_to(raiz)
+        except ValueError:
+            return _error_json("El archivo queda fuera de la biblioteca autorizada.", "origen_no_permitido", 403)
+        if not archivo.is_file():
+            return _error_json("El archivo ya no existe en disco.", "no_encontrado", 404)
+        return send_file(archivo, as_attachment=False, download_name=archivo.name)
+
+    @flask_app.route("/api/test/corregir", methods=["POST"])
+    def api_test_corregir():
+        """Corrige un test generado por el tutor usando la clave guardada en el backend
+        y registra el resultado en el repaso espaciado Leitner (MEJ-20)."""
+        datos, err = _leer_json_body()
+        if err:
+            return err
+        test_id = datos.get("test_id")
+        if not isinstance(test_id, str) or not test_id.strip():
+            return _error_json("Falta un 'test_id' válido.", "entrada_invalida", 400)
+        respuestas = datos.get("respuestas")
+        if not isinstance(respuestas, dict):
+            return _error_json("El campo 'respuestas' debe ser un objeto {índice_o_id: opción}.", "entrada_invalida", 400)
+        cfg_actual = obtener_cfg()
+        salida_str = ((cfg_actual or {}).get("rutas") or {}).get("salida")
+        if not salida_str:
+            return _error_json("No hay carpeta rutas.salida configurada para guardar progreso.", "entrada_invalida", 400)
+        try:
+            resultado = corregir_test_tutor(Path(salida_str), test_id.strip(), respuestas)
+        except FileNotFoundError as e:
+            return _error_json(str(e), "no_encontrado", 404)
+        except ValueError as e:
+            return _error_json(str(e), "entrada_invalida", 400)
+        return jsonify(resultado)
+
+    @flask_app.route("/api/trabajos")
+    def api_trabajos():
+        cfg_actual = obtener_cfg() or {}
+        return jsonify(trabajos.listar(cfg_actual))
+
+    @flask_app.route("/api/trabajos/<job_id>/cancelar", methods=["POST"])
+    def api_trabajo_cancelar(job_id: str):
+        cfg_actual = obtener_cfg() or {}
+        res = trabajos.cancelar(cfg_actual, job_id)
+        if not res:
+            return _error_json("Trabajo no encontrado.", "no_encontrado", 404)
+        return jsonify(res)
 
     return flask_app
 

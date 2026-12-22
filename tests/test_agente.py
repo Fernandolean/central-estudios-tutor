@@ -87,7 +87,10 @@ def test_generar_test_valida_y_lo_devuelve_aparte():
 
 
 def test_test_invalido_se_comunica_al_modelo():
-    modelo = ModeloFalso({"role": "assistant", "content": "esto no es json"})
+    modelo = ModeloFalso(
+        {"role": "assistant", "content": "esto no es json"},
+        {"role": "assistant", "content": "sigue sin ser json"},
+    )
     tutor = _tutor(modelo)
     assert "no devolvió un test válido" in tutor.generar_test("velnoxán")
     assert tutor.test is None

@@ -11,11 +11,14 @@ Ejemplo de cliente (Claude Desktop / Claude Code, en Windows):
      "cd ~/video-pipeline && .venv/bin/python -m rag.mcp_server"]}
 """
 import argparse
+import logging
+import sys
 
 from mcp.server import MCPServer
 
 from pipeline.utils import cargar_config
 from .agente import Tutor
+from .herramientas import NOMBRES_HERRAMIENTAS
 from .indexar import CONFIG_POR_DEFECTO
 from .store import Indice
 
@@ -85,11 +88,26 @@ def crear_servidor(indice: Indice, cfg: dict) -> MCPServer:
     return servidor
 
 
+def _redirigir_logs_a_stderr() -> None:
+    """En modo MCP stdio, stdout pertenece en exclusiva al protocolo JSON-RPC (MEJ-19)."""
+    raiz = logging.getLogger()
+    for handler in list(raiz.handlers):
+        if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+            handler.stream = sys.stderr
+    for logger in logging.Logger.manager.loggerDict.values():
+        if isinstance(logger, logging.Logger):
+            for handler in logger.handlers:
+                if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+                    handler.stream = sys.stderr
+
+
 def main() -> int:
+    _redirigir_logs_a_stderr()
     parser = argparse.ArgumentParser(description="Servidor MCP del tutor (stdio)")
     parser.add_argument("--config", default=CONFIG_POR_DEFECTO)
     args = parser.parse_args()
     cfg = cargar_config(args.config)
+    _redirigir_logs_a_stderr()
     crear_servidor(Indice.cargar(cfg["rag"]["indice_path"]), cfg).run("stdio")
     return 0
 

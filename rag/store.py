@@ -10,6 +10,7 @@ detectan mediante meta_indice.json.
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,18 @@ def etiqueta_fuente(frag: Fragmento) -> str:
         return frag.nombre_mostrar
     sufijo = "diapositiva" if frag.archivo.lower().endswith(".pptx") else "pág."
     return f"{frag.nombre_mostrar} ({sufijo} {frag.pagina})"
+
+
+def id_documento(frag: Fragmento) -> str:
+    """Identificador estable del documento dentro de la biblioteca (MEJ-16)."""
+    clave = f"{frag.asignatura}|{frag.nombre_mostrar}".encode("utf-8")
+    return "doc_" + hashlib.sha1(clave).hexdigest()[:12]
+
+
+def id_fragmento(frag: Fragmento) -> str:
+    """Identificador estable y verificable del fragmento (MEJ-16)."""
+    clave = f"{frag.asignatura}|{frag.nombre_mostrar}|{frag.pagina}|{frag.texto[:120]}".encode("utf-8")
+    return "frag_" + hashlib.sha1(clave).hexdigest()[:12]
 
 
 @contextmanager
@@ -299,6 +312,12 @@ class Indice:
             similitudes = np.where(mascara, similitudes, -np.inf)
         top_idx = np.argsort(-similitudes)[:top_k]
         return [(self.fragmentos[i], float(similitudes[i])) for i in top_idx if similitudes[i] != -np.inf]
+
+    def obtener_fragmento(self, frag_id: str) -> Fragmento | None:
+        return next((f for f in self.fragmentos if id_fragmento(f) == frag_id), None)
+
+    def obtener_archivo_documento(self, doc_id: str) -> Fragmento | None:
+        return next((f for f in self.fragmentos if id_documento(f) == doc_id), None)
 
     def guardar(self, directorio: str | Path) -> None:
         """Persistencia atómica por generaciones: escribe en una carpeta temporal,

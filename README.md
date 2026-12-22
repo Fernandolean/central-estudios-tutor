@@ -87,10 +87,11 @@ flowchart LR
     J -->|candado de GPU| G2[Generador de pódcast]
 ```
 
-- **Un solo módulo de herramientas** (`Tutor.ejecutar`) sirve a tres clientes: el bucle del agente, un endpoint HTTP que usa Open WebUI y el servidor MCP. Añadir una herramienta la publica en los tres.
-- **El agente** (`rag/agente.py`) tiene un presupuesto global por turno (máximo de pasos, llamadas al modelo incluidas las subllamadas de `generar_test`, herramientas, tamaño de resultado y duración) y recuperación acotada ante respuestas vacías. Los argumentos inválidos o inventados vuelven al modelo como error, sin romper nada.
-- **RAG propio e íntegro**: extracción de PDF, DOCX y PPTX (con OCR opcional), fragmentos de 1 500 caracteres con solape, embeddings `bge-m3` y búsqueda por coseno en NumPy. El índice se guarda de forma atómica por generaciones con metadatos de compatibilidad (`meta_indice.json`) e indexado incremental resistente a carpetas inaccesibles o fallos puntuales (`--dry-run` disponible). A esta escala (unos 9 000 fragmentos) responde en menos de 0,1 s, sin base vectorial externa.
-- **Trabajos largos**: la infografía y el pódcast tardan minutos, así que el agente no los espera. `rag/trabajos.py` lanza un proceso aparte que espera su turno en el candado de GPU (`flock`) y deja log y código de salida. El agente los consulta después con `estado_trabajos`. Los argumentos van como lista, nunca por una shell, así que el texto que proponga el modelo no puede inyectar órdenes. Los generadores son proyectos aparte del autor y se configuran en `config.yaml`.
+- **Un solo registro de herramientas** (`rag/herramientas.py` + `Tutor.ejecutar`) sirve a cuatro clientes: el bucle del agente, el endpoint HTTP, Open WebUI y el servidor MCP (con logs redirigidos a `stderr` para no contaminar `stdio`). Añadir una herramienta la publica de forma coherente.
+- **El agente** (`rag/agente.py`) acepta historial conversacional acotado y el filtro explícito de asignaturas del usuario, aplica un presupuesto global por turno (pasos, llamadas al modelo incluidas las subllamadas de `generar_test`, herramientas, tamaño de resultado y duración) y recuperación acotada ante respuestas vacías. Los argumentos inválidos o inventados vuelven al modelo como error, sin romper nada.
+- **Práctica conectada al repaso espaciado**: los tests generados por el tutor se validan (opciones distintas, sin repetidas, verificación de fuente y reintento acotado), se responden en la propia interfaz web y se corrigen contra la clave guardada en el backend (`POST /api/test/corregir` → `visor/examen.py`), de modo que cada fallo entra inmediatamente en `mis_fallos` y `consultar_progreso`.
+- **Fuentes verificables y RAG propio e íntegro**: extracción de PDF, DOCX (párrafos y tablas) y PPTX (con OCR opcional), fragmentos de 1 500 caracteres con solape, embeddings `bge-m3` y búsqueda por coseno en NumPy. Cada cita lleva `frag_id`/`doc_id` para ver el extracto exacto y abrir el documento dentro de la biblioteca configurada (`/api/fuente/<id>`, `/api/documento/<id>`). El índice se guarda de forma atómica por generaciones con metadatos de compatibilidad (`meta_indice.json`) e indexado incremental resistente a carpetas inaccesibles o fallos puntuales (`--dry-run` disponible). A esta escala (unos 9 000 fragmentos) responde en menos de 0,1 s, sin base vectorial externa.
+- **Trabajos largos**: la infografía y el pódcast tardan minutos, así que el agente no los espera. `rag/trabajos.py` lanza un proceso aparte que espera su turno en el candado de GPU (`flock`), registra PID, log y código de salida, detecta procesos interrumpidos si el proceso muere sin resultado y permite cancelación controlada (`/api/trabajos/<id>/cancelar`). Los argumentos van como lista, nunca por una shell, así que el texto que proponga el modelo no puede inyectar órdenes. Los generadores son proyectos aparte del autor y se configuran en `config.yaml`.
 - **Seguridad frente a inyección**: los fragmentos se marcan como datos y los prompts ordenan ignorar cualquier instrucción que contengan. El corpus de evaluación incluye una página con una orden inyectada.
 
 ### Qué pasa cuando el estudiante pregunta
@@ -283,11 +284,13 @@ ollama pull bge-m3 && ollama pull qwen3.5:9b
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,analisis]"                                           # o: pip install -r requirements.txt
 
-tutor-demo --salida datos/demo                                             # 6 PDF ficticios + banco de 40 preguntas
+tutor-demo --salida datos/demo                                             # 6 PDF ficticios + banco de 40 casos + progreso inicial aislado
 tutor-indexar --config datos/demo/config_demo.yaml --reset                 # índice vectorial atómico (segundos)
 tutor-diagnostico --config datos/demo/config_demo.yaml                     # comprueba Ollama, modelos e índice (--json disponible)
 tutor-preguntar --config datos/demo/config_demo.yaml "¿En qué medio se cultiva Bacillus ferrandensis?"
 # -> "agar Montalbo a 31 °C", fuente Guia_Demo_Microbiologia.pdf, pág. 1
+tutor-preguntar --config datos/demo/config_demo.yaml "¿Qué me toca repasar hoy?"
+# -> fallo inicial de la demo en salida_demo/progreso.json
 
 tutor-web --config datos/demo/config_demo.yaml                             # chat web: http://127.0.0.1:5011 («Modo tutor»)
 ```
@@ -317,7 +320,7 @@ Ejemplo para un cliente MCP en Windows con el proyecto en WSL:
 python -m pytest -q        # sin Ollama: el modelo y los embeddings se simulan
 ```
 
-Cubren el bucle del agente (presupuesto global, corte de bucles, recuperación ante respuestas vacías, no duplicación de trabajos, argumentos inventados, test cortado, coincidencia sin tildes por asignatura), la fábrica Flask y la API (`/api/health`, `/api/ready`, `/api/chat`, `/api/chat_stream`, `/api/agente`, `/api/herramienta`, CORS/Host local, validación estricta 400/413/502/503/504, elección explícita local vs. nube y prompt anti-inyección), la configuración validada con rutas portables, la persistencia atómica y compatibilidad del índice, el indexado incremental resistente a fallos (`--dry-run`), la validación de tests, fallos y progreso, el lanzamiento seguro de trabajos (incluido un tema con `; rm -rf ~` o flags `--help`, que no se ejecutan), el servidor MCP, la fragmentación y el repaso espaciado.
+Cubren el bucle del agente (memoria conversacional, filtro explícito de asignaturas, presupuesto global, corte de bucles, recuperación ante respuestas vacías, no duplicación de trabajos, argumentos inventados, test cortado, coincidencia sin tildes por asignatura), la fábrica Flask y la API (`/api/health`, `/api/ready`, `/api/chat`, `/api/chat_stream`, `/api/agente`, `/api/herramienta`, `/api/fuente/<id>`, `/api/documento/<id>`, `/api/test/corregir`, `/api/trabajos`, CORS/Host local, validación estricta 400/413/502/503/504, elección explícita local vs. nube y prompt anti-inyección), la configuración validada con rutas portables, la persistencia atómica y compatibilidad del índice, el indexado incremental resistente a fallos (`--dry-run`), la extracción de tablas DOCX, la calidad y corrección de tests conectada a `mis_fallos`/`consultar_progreso`, el ciclo de vida y cancelación de trabajos (incluido un tema con `; rm -rf ~` o flags `--help`, que no se ejecutan), el servidor MCP por subproceso `stdio`, la demo aislada, la fragmentación y el repaso espaciado.
 
 ## Estructura
 

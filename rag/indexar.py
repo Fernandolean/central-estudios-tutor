@@ -134,6 +134,7 @@ def indexar(
     host = cfg["ollama"]["host"]
     tam_chunk = rcfg.get("tam_chunk", 1500)
     solape = rcfg.get("solape_chunk", 200)
+    max_paginas_pdf = rcfg.get("max_paginas_pdf", 200)
     asignaturas = carpetas_asignaturas(cfg)
     embeber_fn = embeber_fn or (lambda textos: embeber(textos, modelo_emb, host))
     digest_fn = digest_fn or (lambda: obtener_digest_modelo(modelo_emb, host))
@@ -216,7 +217,7 @@ def indexar(
             try:
                 trozos_con_pagina = [
                     (pagina, trozo)
-                    for pagina, texto_pagina in extraer_paginas(archivo)
+                    for pagina, texto_pagina in extraer_paginas(archivo, max_paginas_pdf=max_paginas_pdf)
                     for trozo in trocear(texto_pagina, tam_chunk, solape)
                 ]
                 vectores = embeber_fn([t for _, t in trozos_con_pagina]) if trozos_con_pagina else []

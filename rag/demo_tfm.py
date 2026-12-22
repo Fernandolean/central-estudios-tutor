@@ -246,14 +246,118 @@ def construir_banco() -> dict:
 
 
 def escribir_config(salida: Path) -> Path:
+    salida_abs = salida.resolve()
     cfg = yaml.safe_load(CONFIG_REAL.read_text(encoding="utf-8"))
-    cfg["farmacia3"]["raiz"] = str(salida / "corpus_demo")
-    cfg["rag"]["indice_path"] = str(salida / "indice_demo")
+    cfg.setdefault("rutas", {})
+    cfg["rutas"]["entrada"] = str(salida_abs / "entrada_demo")
+    cfg["rutas"]["salida"] = str(salida_abs / "salida_demo")
+    cfg["rutas"].pop("procesados", None)
+    cfg["farmacia3"]["raiz"] = str(salida_abs / "corpus_demo")
+    cfg["rag"]["indice_path"] = str(salida_abs / "indice_demo")
     cfg["rag"]["puerto_web"] = PUERTO_DEMO  # el servicio real (video-rag) ya ocupa el 5001
     cfg.pop("trabajos", None)  # la demo no lanza infografías ni pódcast sobre la biblioteca real
     ruta = salida / "config_demo.yaml"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return ruta
+
+
+def escribir_progreso_demo(salida: Path) -> Path:
+    """Genera clases mínimas, preguntas de repaso y un progreso Leitner inicial
+    completamente aislado dentro de `<salida>/salida_demo` (MEJ-04), para que
+    `mis_fallos` y `consultar_progreso` funcionen nada más instalar."""
+    from visor.examen import CAJA_DOMINADA, pregunta_id
+
+    salida_demo = salida / "salida_demo"
+    clases = [
+        (
+            "demo_farma_1",
+            "Demo · Antagonistas TR (velnoxán y cardimetrina)",
+            ASIGNATURA_POR_PREFIJO[FARMA],
+            True,
+            [
+                {
+                    "pregunta": "¿Sobre qué receptor actúa el velnoxán?",
+                    "opciones": ["TR-7", "TR-5", "H1", "D2"],
+                    "correcta": 0,
+                    "explicacion": "El velnoxán es un antagonista selectivo del receptor TR-7.",
+                    "fuente": f"{D['GF']} (pág. 1)",
+                },
+                {
+                    "pregunta": "¿Con qué aclaramiento de creatinina está contraindicado el velnoxán?",
+                    "opciones": ["< 25 mL/min", "< 60 mL/min", "< 90 mL/min", "No tiene contraindicación renal"],
+                    "correcta": 0,
+                    "explicacion": "Contraindicado en insuficiencia renal grave (< 25 mL/min).",
+                    "fuente": f"{D['GF']} (pág. 2)",
+                },
+            ],
+        ),
+        (
+            "demo_micro_1",
+            "Demo · Bacillus ferrandensis y tinción de Kelvar",
+            ASIGNATURA_POR_PREFIJO[MICRO],
+            False,
+            [
+                {
+                    "pregunta": "¿En qué medio se cultiva Bacillus ferrandensis?",
+                    "opciones": ["Agar Montalbo", "Agar sangre", "Agar Sabouraud", "Caldo tioglicolato"],
+                    "correcta": 0,
+                    "explicacion": "Se cultiva en agar Montalbo a 31 °C durante 48 horas.",
+                    "fuente": f"{D['GM']} (pág. 1)",
+                },
+            ],
+        ),
+        (
+            "demo_quim_1",
+            "Demo · Grupos ionizables y regla de Albarca",
+            ASIGNATURA_POR_PREFIJO[QUIM],
+            True,
+            [
+                {
+                    "pregunta": "¿Qué pKa tiene el grupo kestilo?",
+                    "opciones": ["6,3", "10,1", "2,5", "1,5"],
+                    "correcta": 0,
+                    "explicacion": "El grupo kestilo tiene pKa 6,3 y a pH fisiológico está desprotonado.",
+                    "fuente": f"{D['TQ']} (pág. 1)",
+                },
+            ],
+        ),
+    ]
+
+    for slug_c, titulo, asig, visto, preguntas in clases:
+        carpeta = salida_demo / slug_c
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / "meta.json").write_text(
+            json.dumps({"base_name": slug_c, "titulo": titulo, "asignatura": asig, "fecha": "2026-12-01"},
+                       ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        (carpeta / "extra.json").write_text(
+            json.dumps({"titulo": titulo, "asignatura": asig, "sadeca": False, "visto": visto},
+                       ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        (carpeta / "repaso.json").write_text(
+            json.dumps({"preguntas": preguntas}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    pid_fallo = pregunta_id("demo_farma_1", "¿Con qué aclaramiento de creatinina está contraindicado el velnoxán?")
+    pid_dom = pregunta_id("demo_farma_1", "¿Sobre qué receptor actúa el velnoxán?")
+    progreso = {
+        "preguntas": {
+            pid_fallo: {"caja": 1, "proxima": "2026-01-01", "aciertos": 0, "fallos": 2, "ultima": "2026-12-10"},
+            pid_dom: {"caja": CAJA_DOMINADA, "proxima": None, "aciertos": 4, "fallos": 1, "ultima": "2026-12-10"},
+        },
+        "examenes": [
+            {"fecha": "2026-12-10", "modo": "demo", "asignatura": ASIGNATURA_POR_PREFIJO[FARMA],
+             "n": 2, "aciertos": 1, "token": "demo-inicial"},
+        ],
+    }
+    (salida_demo / "progreso.json").write_text(
+        json.dumps(progreso, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return salida_demo
 
 
 def escribir_catalogo(salida: Path) -> Path:
@@ -280,7 +384,9 @@ def main() -> int:
     (salida / "banco_demo.json").write_text(
         json.dumps(construir_banco(), ensure_ascii=False, indent=2), encoding="utf-8")
     ruta_cfg = escribir_config(salida)
+    ruta_progreso = escribir_progreso_demo(salida)
     print(f"Catálogo (infografías): {escribir_catalogo(salida)}")
+    print(f"Progreso y clases demo: {ruta_progreso}")
     print(f"Corpus: {len(DOCUMENTOS)} PDF en {salida / 'corpus_demo'}")
     print(f"Banco: {len(CASOS)} casos en {salida / 'banco_demo.json'}")
     print(f"Config: {ruta_cfg}")
