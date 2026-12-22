@@ -126,8 +126,8 @@ def clasificar_fallo(item: dict, rec: dict, contexto_norm: str, veredicto: str |
 def indice_con_prefijo(indice: Indice, cache: Path, modelo: str, host: str) -> Indice:
     """Experimento: re-embebe cada fragmento como "<documento> (pág. N)\\n<texto>"
     (el texto guardado no cambia). Se cachea en `cache`; el índice real no se toca."""
-    if (cache / "embeddings.npy").exists():
-        # ponytail: caché válida si coincide el nº de fragmentos; tras reindexar, borrar CACHE_DIR
+    if Indice.existe(cache):
+        # caché válida si coincide el nº de fragmentos; tras reindexar, borrar CACHE_DIR
         exp = Indice.cargar(str(cache))
         if len(exp.fragmentos) == len(indice.fragmentos):
             return exp

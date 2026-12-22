@@ -12,6 +12,7 @@ Prueba rápida:
 """
 import argparse
 import json
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
@@ -32,11 +33,18 @@ from .store import Indice, etiqueta_fuente
 # Llamadas al modelo por pregunta. En la última ya no se ofrecen herramientas,
 # así que el modelo tiene que contestar: corta cualquier bucle de búsquedas.
 MAX_PASOS = 4
+# Presupuesto global del turno (MEJ-18): incluye subllamadas internas como generar_test
+# y una posible recuperación ante respuesta vacía.
+MAX_LLAMADAS_MODELO = 6
+MAX_HERRAMIENTAS_TURNO = 6
+MAX_CARACTERES_RESULTADO = 12_000
+PRESUPUESTO_DURACION_S = 240.0
+MAX_REINTENTOS_VACIA = 1
 # El tutor acumula varios resultados de herramientas (6 fragmentos de ~1500
 # caracteres son ~2600 tokens por búsqueda): más ventana que el chat (6144).
 NUM_CTX_AGENTE = 10240
 NUM_PREDICT_AGENTE = 900
-TIMEOUT_S = 300
+TIMEOUT_S = 180
 N_TEST_DEFECTO, N_TEST_MAX = 5, 10
 # Una pregunta con 4 opciones, explicación y fuente ronda 200 tokens: con un
 # tope fijo de 900 un test de 4-5 preguntas salía cortado (JSON inválido).
@@ -163,7 +171,10 @@ class Tutor:
     pueden sustituir en las pruebas para no necesitar Ollama."""
 
     def __init__(self, indice: Indice, cfg: dict, modelo: str | None = None,
-                 llamar: Callable | None = None, embeber: Callable | None = None):
+                 llamar: Callable | None = None, embeber: Callable | None = None,
+                 max_llamadas_modelo: int = MAX_LLAMADAS_MODELO,
+                 max_herramientas: int = MAX_HERRAMIENTAS_TURNO,
+                 presupuesto_s: float = PRESUPUESTO_DURACION_S):
         rcfg = cfg["rag"]
         self.indice, self.cfg, self.top_k = indice, cfg, rcfg.get("top_k", 6)
         self.modelo = modelo or rcfg["modelo_chat"]
@@ -171,16 +182,34 @@ class Tutor:
         self.embeber = embeber or (lambda texto: embeber_uno(
             texto, rcfg["modelo_embeddings"], cfg["ollama"]["host"], keep_alive="30m"))
         self.asignaturas = sorted({f.asignatura for f in indice.fragmentos})
+        self.max_llamadas_modelo = max_llamadas_modelo
+        self.max_herramientas = max_herramientas
+        self.presupuesto_s = presupuesto_s
+        self.llamadas_modelo = 0
+        self._inicio_turno: float | None = None
+        self._trabajos_lanzados: dict[tuple[str, str, str], dict] = {}
         self.fuentes: list[dict] = []
         self.pasos: list[dict] = []
         self.test: list[dict] | None = None
 
+    def _tiempo_restante(self) -> float:
+        if self._inicio_turno is None:
+            return self.presupuesto_s
+        return self.presupuesto_s - (time.monotonic() - self._inicio_turno)
+
+    def _invocar_modelo(self, mensajes: list[dict], **extra) -> dict | None:
+        if self.llamadas_modelo >= self.max_llamadas_modelo or self._tiempo_restante() <= 0:
+            return None
+        self.llamadas_modelo += 1
+        return self.llamar(mensajes, **extra)
+
     def _llamar_ollama(self, mensajes: list[dict], num_predict: int = NUM_PREDICT_AGENTE, **extra) -> dict:
+        timeout = max(5.0, min(float(TIMEOUT_S), self._tiempo_restante()))
         payload = {"model": self.modelo, "messages": mensajes, "stream": False, "think": False,
                    "keep_alive": "30m", "options": {
                        "temperature": self.cfg["ollama"].get("temperatura", 0.2),
                        "num_ctx": NUM_CTX_AGENTE, "num_predict": num_predict}, **extra}
-        resp = requests.post(f"{self.cfg['ollama']['host']}/api/chat", json=payload, timeout=TIMEOUT_S)
+        resp = requests.post(f"{self.cfg['ollama']['host']}/api/chat", json=payload, timeout=timeout)
         resp.raise_for_status()
         return resp.json()["message"]
 
@@ -216,10 +245,14 @@ class Tutor:
         resultados = self._buscar(tema)
         if not resultados:
             return "No hay apuntes sobre ese tema: no se puede generar el test."
-        mensaje = self.llamar([{"role": "system", "content": PROMPT_TEST},
-                               {"role": "user", "content": f"Escribe {n} preguntas sobre: {tema}\n\n"
-                                                           f"<fragmentos>\n{self._contexto(resultados)}\n</fragmentos>"}],
-                              format="json", num_predict=TOKENS_POR_PREGUNTA * n + TOKENS_MARGEN_TEST)
+        mensaje = self._invocar_modelo(
+            [{"role": "system", "content": PROMPT_TEST},
+             {"role": "user", "content": f"Escribe {n} preguntas sobre: {tema}\n\n"
+                                         f"<fragmentos>\n{self._contexto(resultados)}\n</fragmentos>"}],
+            format="json", num_predict=TOKENS_POR_PREGUNTA * n + TOKENS_MARGEN_TEST,
+        )
+        if mensaje is None:
+            return "Se agotó el presupuesto del turno antes de poder generar el test. Pídelo de nuevo."
         try:
             preguntas = validar_test(_extraer_json(mensaje.get("content", "")), n)
         except json.JSONDecodeError:
@@ -319,7 +352,13 @@ class Tutor:
             raise ValueError("hacen falta asignatura y tema")
         if asignatura.startswith("-") or tema.startswith("-"):
             raise ValueError("asignatura y tema no pueden empezar por '-'")
+        clave_trabajo = (tipo, _sin_tildes(asignatura), _sin_tildes(tema))
+        if clave_trabajo in self._trabajos_lanzados:
+            r = self._trabajos_lanzados[clave_trabajo]
+            return (f"{NOMBRE_TRABAJO[tipo]} de «{tema}» ({asignatura}) ya se lanzó en este turno "
+                    f"(trabajo {r['id']}); no se duplica.")
         r = trabajos.lanzar(self.cfg, tipo, f"{asignatura} · {tema}", asignatura=asignatura, tema=tema)
+        self._trabajos_lanzados[clave_trabajo] = r
         return (f"{NOMBRE_TRABAJO[tipo]} de «{tema}» ({asignatura}) se está generando en segundo plano "
                 f"(trabajo {r['id']}); tarda {DURACION_TRABAJO[tipo]}. Si el tema no existe en el temario, "
                 "estado_trabajos dirá cuáles hay.")
@@ -359,23 +398,94 @@ class Tutor:
 
     # ---- bucle del agente ----
 
+    @staticmethod
+    def _acotar_resultado(texto: str) -> str:
+        if len(texto) <= MAX_CARACTERES_RESULTADO:
+            return texto
+        return texto[:MAX_CARACTERES_RESULTADO] + "\n… [resultado truncado por límite de contexto]"
+
     def responder(self, pregunta: str) -> dict:
+        self._inicio_turno = time.monotonic()
         mensajes = [{"role": "system", "content": PROMPT_TUTOR}, {"role": "user", "content": pregunta}]
         herramientas = _herramientas(self.asignaturas)
-        mensaje = {}
+        mensaje: dict = {}
+        estado = "ok"
+
         for paso in range(MAX_PASOS):
-            ultimo = paso == MAX_PASOS - 1
-            mensaje = self.llamar(mensajes) if ultimo else self.llamar(mensajes, tools=herramientas)
+            sin_herramientas = (
+                paso == MAX_PASOS - 1
+                or len(self.pasos) >= self.max_herramientas
+                or self.llamadas_modelo >= self.max_llamadas_modelo - 1
+            )
+            llamada_resp = (
+                self._invocar_modelo(mensajes)
+                if sin_herramientas
+                else self._invocar_modelo(mensajes, tools=herramientas)
+            )
+            if llamada_resp is None:
+                estado = "presupuesto_agotado"
+                break
+            mensaje = llamada_resp
             llamadas = mensaje.get("tool_calls") or []
-            if not llamadas:
+            if not llamadas or sin_herramientas:
                 break
             mensajes.append(mensaje)
             for llamada in llamadas:
                 funcion = llamada.get("function", {})
-                resultado = self.ejecutar(funcion.get("name", ""), funcion.get("arguments", {}))
-                mensajes.append({"role": "tool", "tool_name": funcion.get("name", ""), "content": resultado})
-        return {"respuesta": (mensaje.get("content") or "").strip(), "fuentes": self.fuentes,
-                "pasos": self.pasos, "test": self.test, "modelo": self.modelo}
+                nombre = funcion.get("name", "")
+                if len(self.pasos) >= self.max_herramientas:
+                    resultado = "Límite de herramientas por turno alcanzado. Responde ya con la información obtenida."
+                else:
+                    resultado = self._acotar_resultado(self.ejecutar(nombre, funcion.get("arguments", {})))
+                mensajes.append({"role": "tool", "tool_name": nombre, "content": resultado})
+
+        respuesta = (mensaje.get("content") or "").strip()
+        if not respuesta and estado == "ok":
+            for _ in range(MAX_REINTENTOS_VACIA):
+                reintento = self._invocar_modelo(
+                    mensajes + [{"role": "user", "content": "Responde brevemente al estudiante en español con la información obtenida."}]
+                )
+                if reintento is None:
+                    estado = "presupuesto_agotado"
+                    break
+                respuesta = (reintento.get("content") or "").strip()
+                if respuesta:
+                    estado = "recuperada_de_vacia"
+                    break
+
+        if not respuesta:
+            if self.test:
+                respuesta = f"He preparado un test de {len(self.test)} preguntas con las soluciones ocultas."
+                estado = "respaldo_test"
+            elif estado == "presupuesto_agotado":
+                respuesta = (
+                    "Se alcanzó el límite de pasos o tiempo del tutor para esta consulta. "
+                    "Prueba a formular una pregunta más concreta."
+                )
+            else:
+                estado = "respuesta_vacia"
+                respuesta = (
+                    "El modelo local devolvió una respuesta vacía (posible límite de tokens o fallo de plantilla). "
+                    "Prueba a reformular la pregunta o elegir otro modelo."
+                )
+
+        duracion_s = round(time.monotonic() - self._inicio_turno, 3)
+        return {
+            "respuesta": respuesta,
+            "fuentes": self.fuentes,
+            "pasos": self.pasos,
+            "test": self.test,
+            "modelo": self.modelo,
+            "proveedor": "ollama",
+            "estado": estado,
+            "presupuesto": {
+                "llamadas_modelo": self.llamadas_modelo,
+                "max_llamadas_modelo": self.max_llamadas_modelo,
+                "herramientas": len(self.pasos),
+                "max_herramientas": self.max_herramientas,
+                "duracion_s": duracion_s,
+            },
+        }
 
 
 def main() -> int:

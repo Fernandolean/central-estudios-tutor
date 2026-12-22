@@ -213,21 +213,44 @@ const sidebarOverlay = document.getElementById('sidebar-overlay');
 // no tener la lista duplicada a mano en dos sitios.
 // ---------------------------------------------------------------------
 const MODELO_KEY = 'ragChatFullscreen.modelo.v1';
+let modelosLista = [];
 async function cargarModelos() {
   try {
     const r = await fetch('/api/modelos');
     const modelos = await r.json();
-    modeloSelect.innerHTML = modelos.map((m) =>
-      `<option value="${escapeHtml(m.id)}" title="${escapeHtml(m.aviso || '')}">${escapeHtml(m.label)}</option>`
-    ).join('');
+    modelosLista = Array.isArray(modelos) ? modelos : [];
+    modeloSelect.innerHTML = modelosLista.map((m) => {
+      const noDisp = m.disponible === false;
+      const etiqueta = m.label + (noDisp ? ' (no instalado)' : '');
+      return `<option value="${escapeHtml(m.id)}" title="${escapeHtml(m.aviso || '')}"${noDisp ? ' disabled' : ''}>${escapeHtml(etiqueta)}</option>`;
+    }).join('');
     const guardado = localStorage.getItem(MODELO_KEY);
-    if (guardado && modelos.some((m) => m.id === guardado)) modeloSelect.value = guardado;
+    if (guardado && modelosLista.some((m) => m.id === guardado && m.disponible !== false)) {
+      modeloSelect.value = guardado;
+    } else {
+      const primerLocal = modelosLista.find((m) => m.local !== false && m.disponible !== false);
+      if (primerLocal) modeloSelect.value = primerLocal.id;
+    }
+    actualizarAvisoProveedor();
   } catch {
     modeloSelect.innerHTML = '<option value="qwen3.5:9b">qwen3.5:9b</option>';
   }
 }
+function actualizarAvisoProveedor() {
+  const actual = modelosLista.find((m) => m.id === modeloSelect.value);
+  const sub = document.querySelector('.topbar .sub');
+  if (!sub) return;
+  if (actual && actual.local === false) {
+    sub.textContent = 'nube opcional (Azure): los fragmentos de la consulta salen de tu equipo';
+    sub.style.color = 'var(--accent)';
+  } else {
+    sub.textContent = 'local, no sale de tu ordenador';
+    sub.style.color = '';
+  }
+}
 modeloSelect.addEventListener('change', () => {
   try { localStorage.setItem(MODELO_KEY, modeloSelect.value); } catch {}
+  actualizarAvisoProveedor();
 });
 
 // ---------------------------------------------------------------------

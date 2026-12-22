@@ -38,3 +38,7 @@ rag:
   top_k: 6
   puerto_web: 5001
   ventana_contexto_chat: 6144
+  # Orígenes locales adicionales permitidos por CORS (por defecto solo loopback).
+  # cors_origenes: ["http://127.0.0.1:8000"]
+  # Solo activar si se abre un panel HTML local con file:// (Origin: null):
+  permitir_origen_file: false

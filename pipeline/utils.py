@@ -1,4 +1,4 @@
-"""Utilidades comunes: logging, formato de tiempos, carga de config."""
+"""Utilidades comunes: logging, formato de tiempos, carga y validación de config."""
 import logging
 import os
 import shutil
@@ -7,9 +7,136 @@ import yaml
 from pathlib import Path
 
 
-def cargar_config(ruta: str = "config.yaml") -> dict:
-    with open(ruta, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+class ConfigError(ValueError):
+    """Error de configuración con un mensaje accionable antes de arrancar."""
+
+
+def _es_int_positivo(v) -> bool:
+    return type(v) is int and v > 0
+
+
+def _es_numero(v) -> bool:
+    return type(v) in (int, float)
+
+
+def _resolver_ruta(valor: str, base_dir: Path) -> str:
+    p = Path(valor).expanduser()
+    return str(p if p.is_absolute() else (base_dir / p).resolve())
+
+
+def validar_config(cfg: dict, base_dir: Path | None = None) -> dict:
+    """Valida tipos/rangos de las secciones presentes y resuelve rutas relativas
+    respecto a `base_dir` (el directorio del archivo config.yaml)."""
+    if not isinstance(cfg, dict):
+        raise ConfigError("config.yaml debe contener un objeto YAML (clave: valor) en la raíz.")
+
+    if "ollama" in cfg and cfg["ollama"] is not None:
+        ocfg = cfg["ollama"]
+        if not isinstance(ocfg, dict):
+            raise ConfigError("La sección 'ollama' debe ser un objeto.")
+        host = ocfg.get("host")
+        if not isinstance(host, str) or not host.strip().startswith(("http://", "https://")):
+            raise ConfigError("ollama.host debe ser una URL http:// o https:// válida.")
+        ocfg["host"] = host.strip().rstrip("/")
+        if "temperatura" in ocfg:
+            t = ocfg["temperatura"]
+            if not _es_numero(t) or not (0.0 <= float(t) <= 2.0):
+                raise ConfigError("ollama.temperatura debe ser un número entre 0.0 y 2.0.")
+        if "ventana_contexto" in ocfg and not _es_int_positivo(ocfg["ventana_contexto"]):
+            raise ConfigError("ollama.ventana_contexto debe ser un entero positivo.")
+        if "ventana_contexto_max" in ocfg:
+            if not _es_int_positivo(ocfg["ventana_contexto_max"]):
+                raise ConfigError("ollama.ventana_contexto_max debe ser un entero positivo.")
+            base_ctx = ocfg.get("ventana_contexto", 32768)
+            if _es_int_positivo(base_ctx) and ocfg["ventana_contexto_max"] < base_ctx:
+                raise ConfigError("ollama.ventana_contexto_max no puede ser menor que ollama.ventana_contexto.")
+
+    if "rag" in cfg and cfg["rag"] is not None:
+        rcfg = cfg["rag"]
+        if not isinstance(rcfg, dict):
+            raise ConfigError("La sección 'rag' debe ser un objeto.")
+        for campo in ("indice_path", "modelo_embeddings", "modelo_chat"):
+            if campo in rcfg and (not isinstance(rcfg[campo], str) or not rcfg[campo].strip()):
+                raise ConfigError(f"rag.{campo} debe ser un texto no vacío.")
+        if base_dir is not None and isinstance(rcfg.get("indice_path"), str):
+            rcfg["indice_path"] = _resolver_ruta(rcfg["indice_path"], base_dir)
+        tam = rcfg.get("tam_chunk", 1500)
+        solape = rcfg.get("solape_chunk", 200)
+        if not _es_int_positivo(tam):
+            raise ConfigError("rag.tam_chunk debe ser un entero positivo.")
+        if type(solape) is not int or not (0 <= solape < tam):
+            raise ConfigError("rag.solape_chunk debe ser un entero >= 0 y menor que rag.tam_chunk.")
+        if "top_k" in rcfg and not _es_int_positivo(rcfg["top_k"]):
+            raise ConfigError("rag.top_k debe ser un entero positivo.")
+        if "puerto_web" in rcfg:
+            p = rcfg["puerto_web"]
+            if type(p) is not int or not (1 <= p <= 65535):
+                raise ConfigError("rag.puerto_web debe ser un puerto entero entre 1 y 65535.")
+        if "ventana_contexto_chat" in rcfg:
+            v = rcfg["ventana_contexto_chat"]
+            if type(v) is not int or v < 512:
+                raise ConfigError("rag.ventana_contexto_chat debe ser un entero >= 512.")
+        if "cors_origenes" in rcfg and rcfg["cors_origenes"] is not None:
+            orig = rcfg["cors_origenes"]
+            if not isinstance(orig, list) or not all(isinstance(o, str) and o.strip() for o in orig):
+                raise ConfigError("rag.cors_origenes debe ser una lista de orígenes (texto no vacío).")
+
+    if "farmacia3" in cfg and cfg["farmacia3"] is not None:
+        fcfg = cfg["farmacia3"]
+        if not isinstance(fcfg, dict):
+            raise ConfigError("La sección 'farmacia3' debe ser un objeto.")
+        if "raiz" in fcfg:
+            if not isinstance(fcfg["raiz"], str) or not fcfg["raiz"].strip():
+                raise ConfigError("farmacia3.raiz debe ser una ruta no vacía.")
+            if base_dir is not None:
+                fcfg["raiz"] = _resolver_ruta(fcfg["raiz"], base_dir)
+        if "asignaturas" in fcfg and fcfg["asignaturas"] is not None:
+            if not isinstance(fcfg["asignaturas"], list) or not fcfg["asignaturas"]:
+                raise ConfigError("farmacia3.asignaturas debe ser una lista no vacía.")
+
+    if "rutas" in cfg and cfg["rutas"] is not None:
+        rutas = cfg["rutas"]
+        if not isinstance(rutas, dict):
+            raise ConfigError("La sección 'rutas' debe ser un objeto.")
+        if base_dir is not None:
+            for clave in ("entrada", "salida", "procesados"):
+                if isinstance(rutas.get(clave), str) and rutas[clave].strip():
+                    rutas[clave] = _resolver_ruta(rutas[clave], base_dir)
+
+    if "trabajos" in cfg and cfg["trabajos"] is not None:
+        tcfg = cfg["trabajos"]
+        if not isinstance(tcfg, dict):
+            raise ConfigError("La sección 'trabajos' debe ser un objeto.")
+        if base_dir is not None:
+            for clave in ("dir", "candado"):
+                if isinstance(tcfg.get(clave), str) and tcfg[clave].strip():
+                    tcfg[clave] = _resolver_ruta(tcfg[clave], base_dir)
+        for tipo in ("infografia", "podcast"):
+            if tipo in tcfg and tcfg[tipo] is not None:
+                sub = tcfg[tipo]
+                if not isinstance(sub, dict):
+                    raise ConfigError(f"trabajos.{tipo} debe ser un objeto.")
+                cmd = sub.get("comando")
+                if cmd is not None and (not isinstance(cmd, list) or not cmd or not all(isinstance(x, str) for x in cmd)):
+                    raise ConfigError(f"trabajos.{tipo}.comando debe ser una lista no vacía de textos.")
+                if base_dir is not None and isinstance(sub.get("cwd"), str) and sub["cwd"].strip():
+                    sub["cwd"] = _resolver_ruta(sub["cwd"], base_dir)
+
+    return cfg
+
+
+def cargar_config(ruta: str = "config.yaml", validar: bool = True) -> dict:
+    ruta_path = Path(ruta).resolve()
+    try:
+        with open(ruta_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+    except FileNotFoundError as e:
+        raise ConfigError(f"No existe el archivo de configuración: {ruta_path}") from e
+    except yaml.YAMLError as e:
+        raise ConfigError(f"Error de sintaxis YAML en {ruta_path}: {e}") from e
+    if validar:
+        cfg = validar_config(cfg, base_dir=ruta_path.parent)
+    return cfg
 
 
 def get_logger(nombre: str) -> logging.Logger:

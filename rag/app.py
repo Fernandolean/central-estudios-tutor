@@ -1,95 +1,58 @@
-"""Chat web local sobre todos los apuntes de FARMACIA3 (RAG).
+"""Chat web local y API del tutor sobre los apuntes configurados (RAG).
 
 Uso:
-    python -m rag.app
+    python -m rag.app [--config ruta/config.yaml]
+
+Incluye fábrica de aplicación `create_app(cfg, indice)` (MEJ-36), validación
+uniforme de entradas y códigos de error estables (MEJ-09), restricción de
+orígenes/Host (MEJ-07), modelo local predeterminado incluso con clave de nube
+(MEJ-08) y endpoints separados de vida (/api/health) y disponibilidad (/api/ready)
+(MEJ-28).
 """
 import argparse
+import hmac
 import json
+import time
+import uuid
 from pathlib import Path
 
 import requests
-from flask import Flask, Response, jsonify, render_template, request, stream_with_context
+from flask import Flask, Response, g, jsonify, render_template, request, stream_with_context
 
 CONFIG_POR_DEFECTO = str(Path(__file__).resolve().parent.parent / "config.yaml")
 
 from pipeline import azure_openai
 from pipeline.ollama_client import chat_text, chat_text_stream
 from pipeline.utils import cargar_config, get_logger
+from . import trabajos
 from .agente import Tutor
+from .catalogo import (
+    ASIGNATURAS_INFO,
+    MODELO_AZURE,
+    MODELO_AZURE_INFO,
+    MODELOS_LOCALES_INFO,
+    asignaturas_de,
+    consultar_modelos_ollama,
+    modelo_instalado,
+    modelos_locales_de,
+)
 from .embeddings import embeber_uno
-from .store import Indice, etiqueta_fuente as _etiqueta_fuente
+from .store import Indice, IndiceError, etiqueta_fuente as _etiqueta_fuente
 
 log = get_logger("rag.app")
 
-app = Flask(__name__)
-_cfg = None
-_indice = None
-
-# Fuente única de verdad para los modelos de chat elegibles desde CUALQUIER
-# frontend (panel lateral de CENTRAL_ESTUDIO y chat a pantalla completa):
-# ambos leen esta lista vía GET /api/modelos en vez de tener cada uno su
-# propia copia -- antes estaba duplicada a mano en js/app.js y se podía
-# desincronizar. "aviso" es el texto que se muestra junto al modelo en el
-# desplegable cuando conviene avisar de algo (lento, etc.); "" si no aplica.
-MODELOS_INFO = [
-    {"id": "qwen3.5:9b", "label": "qwen3.5:9b — rápido (recomendado)", "aviso": ""},
-    {"id": "gemma4:12b", "label": "gemma4:12b — rápido, algo más grande", "aviso": ""},
-    {"id": "gpt-oss:20b", "label": "gpt-oss:20b — MoE de OpenAI, razona antes de responder",
-     "aviso": "Piensa internamente antes de contestar: normal que tarde algo más en preguntas complejas."},
-    {"id": "qwen3.6:35b-a3b-opt", "label": "qwen3.6:35b-a3b-opt — más preciso, algo más lento",
-     "aviso": "Se reparte entre GPU y RAM: algo más lento que qwen3.5:9b."},
-]
+# Alias exportados por compatibilidad con tests/scripts existentes
+MODELOS_INFO = MODELOS_LOCALES_INFO
 MODELOS_CHAT_PERMITIDOS = {m["id"] for m in MODELOS_INFO}
-# gpt-4.1-mini en Azure (pipeline/azure_openai.py): solo se ofrece si hay
-# clave en .env, y entonces va primero, así que es el predeterminado en los
-# dos frontends (salvo que ya tengan otro guardado en localStorage).
-MODELO_AZURE = "azure:gpt-4.1-mini"
-MODELO_AZURE_INFO = {"id": MODELO_AZURE, "label": "gpt-4.1-mini (Azure) — el más preciso, en la nube",
-                     "aviso": "Usa tu crédito de Azure: alrededor de 0,1 céntimos por pregunta."}
-MAX_TOKENS_AZURE = 1500
-
-
-def _modelos_info() -> list[dict]:
-    return [MODELO_AZURE_INFO, *MODELOS_INFO] if azure_openai.configurado() else MODELOS_INFO
-
-# Mismo mapeo carpeta -> nombre/emoji que CENTRAL_ESTUDIO/scripts/actualizar_indice.py
-# (SUBJECTS) -- mantener sincronizados a mano si cambia alguno de los dos.
-# "folder" es el valor real de Fragmento.asignatura en el índice.
-ASIGNATURAS_INFO = [
-    {"folder": "01_Química Farmacéutica", "name": "Química Farmacéutica", "emoji": "🧪"},
-    {"folder": "02_Bioquímica Clínica", "name": "Bioquímica Clínica", "emoji": "🩸"},
-    {"folder": "03_Farmacología", "name": "Farmacología", "emoji": "💊"},
-    {"folder": "04_Metodología de la Investigación", "name": "Metodología de la Investigación", "emoji": "📊"},
-    {"folder": "05_Microbiología y Parasitología Clínica", "name": "Microbiología y Parasitología Clínica", "emoji": "🦠"},
-    {"folder": "06_Tecnología Farmacéutica", "name": "Tecnología Farmacéutica", "emoji": "⚗️"},
-]
 ASIGNATURAS_VALIDAS = {a["folder"] for a in ASIGNATURAS_INFO}
-
-# num_predict por defecto (ver comentario en api_chat): vale para
-# qwen3/gemma, pero gpt-oss:20b es un modelo "razonador" que SIEMPRE genera
-# una traza de pensamiento interna (campo "thinking" de Ollama) aunque se le
-# mande think=False -- con el prompt real de este RAG (contexto de varios
-# fragmentos) esa traza por sí sola ya puede consumir 600-800+ tokens, así
-# que con el límite compartido se agotaba el presupuesto PENSANDO y la
-# respuesta final llegaba vacía cada vez (comprobado: done_reason="length",
-# content="" con num_predict=600). Con 3000 se comprobó margen de sobra
-# incluso en una pregunta compleja (2159 tokens totales, ~40s).
+MAX_TOKENS_AZURE = 1500
 NUM_PREDICT_POR_MODELO = {"gpt-oss:20b": 3000}
 NUM_PREDICT_DEFECTO = 600
 
-
-@app.after_request
-def _permitir_cors(response):
-    # CENTRAL_ESTUDIO se abre como file:// (origen "null") o desde un
-    # servidor estático en otro puerto -- en ambos casos es un origen
-    # distinto al de este backend, así que hace falta CORS. Sin
-    # credenciales de por medio, "*" es seguro para uso puramente local.
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    return response
-
-
+MAX_CONTENT_LENGTH_BYTES = 64 * 1024
+MAX_PREGUNTA_CHARS = 4000
+MAX_ASIGNATURAS_PETICION = 20
+HOSTS_LOCALES = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
 PROMPT_SISTEMA = (
     "Eres un asistente de estudio para un estudiante de Farmacia. Responde "
@@ -107,6 +70,11 @@ PROMPT_SISTEMA = (
     "aportar algo nuevo."
 )
 
+# Estado de módulo conservado únicamente por compatibilidad con tests antiguos
+# que parchean rag.app._cfg / rag.app._indice; la vía preferida es create_app().
+_cfg = None
+_indice = None
+
 
 def _construir_prompt(pregunta: str, fragmentos: list[tuple]) -> str:
     bloques = []
@@ -119,91 +87,138 @@ def _construir_prompt(pregunta: str, fragmentos: list[tuple]) -> str:
     )
 
 
-def _leer_json_body() -> tuple[dict | None, tuple | None]:
-    """Parsea el cuerpo JSON asegurando un objeto dict; si es inválido, devuelve 400 JSON."""
-    datos = request.get_json(force=True, silent=True)
-    if not isinstance(datos, dict):
-        return None, (jsonify({"error": "Cuerpo JSON inválido: se esperaba un objeto"}), 400)
-    return datos, None
-
-
-@app.route("/")
-def index():
-    return render_template("chat.html.j2")
-
-
-@app.route("/ayuda")
-def ayuda():
-    return render_template("ayuda.html.j2")
-
-
-@app.route("/api/health")
-def api_health():
-    return jsonify({
-        "status": "ok",
-        "fragmentos": len(_indice.fragmentos) if _indice else 0,
-        "modelo_chat": _cfg["rag"]["modelo_chat"] if _cfg else None,
-    })
-
-
-@app.route("/api/modelos")
-def api_modelos():
-    return jsonify(_modelos_info())
-
-
-@app.route("/api/asignaturas")
-def api_asignaturas():
-    """Lista de asignaturas para pintar los checkboxes de filtro, con el
-    número de fragmentos indexados de cada una (0 si esa carpeta no tiene
-    nada indexado todavía -- se muestra igual, para que se vea que existe)."""
-    conteo: dict[str, int] = {}
-    for frag in _indice.fragmentos:
-        conteo[frag.asignatura] = conteo.get(frag.asignatura, 0) + 1
-    return jsonify([
-        {"folder": a["folder"], "name": a["name"], "emoji": a["emoji"], "fragmentos": conteo.get(a["folder"], 0)}
-        for a in ASIGNATURAS_INFO
-    ])
-
-
-def _resolver_asignaturas(solicitadas) -> set[str] | None:
-    """El frontend manda una lista de carpetas elegidas (o la omite/manda
-    vacía para "todas"). Se valida contra la allowlist real -- igual que
-    _resolver_modelo() con el modelo -- para no dejar pasar valores sueltos
-    sin sentido a Indice.buscar(). Vacío o None -> None (sin filtro, busca
-    en todas, comportamiento de siempre)."""
-    if not solicitadas:
-        return None
-    validas = {a for a in solicitadas if a in ASIGNATURAS_VALIDAS}
-    return validas or None
-
-
-def _resolver_modelo(modelo_solicitado: str | None) -> str:
-    """El desplegable del frontend manda el modelo elegido; si no lo manda,
-    o manda algo fuera de la allowlist, se usa el de config.yaml de siempre
-    (nunca se pasa a Ollama un nombre de modelo sin validar). Con clave de
-    Azure, el predeterminado es gpt-4.1-mini."""
-    azure = azure_openai.configurado()
-    if modelo_solicitado in MODELOS_CHAT_PERMITIDOS or (azure and modelo_solicitado == MODELO_AZURE):
-        return modelo_solicitado
-    return MODELO_AZURE if azure else _cfg["rag"]["modelo_chat"]
-
-
 def _mensajes_azure(prompt: str) -> list[dict]:
     return [{"role": "system", "content": PROMPT_SISTEMA}, {"role": "user", "content": prompt}]
 
 
-def _buscar_contexto(pregunta: str, asignaturas: set[str] | None = None):
-    """Embebe la pregunta y busca los fragmentos relevantes. Devuelve
-    (prompt, fuentes) o (None, None) si el índice todavía está vacío (o si
-    el filtro de asignaturas no deja ningún resultado)."""
-    rcfg = _cfg["rag"]
-    # keep_alive="30m": por defecto Ollama descarga un modelo de la VRAM a
-    # los 5 min de inactividad, y recargarlo cuesta 8-10s (comprobado) -- en
-    # una sesión de estudio normal, con preguntas separadas por más de 5 min
-    # de lectura entre medias, eso significaba pagar esa recarga en casi
-    # cada pregunta.
-    vector = embeber_uno(pregunta, rcfg["modelo_embeddings"], _cfg["ollama"]["host"], keep_alive="30m")
-    resultados = _indice.buscar(vector, top_k=rcfg.get("top_k", 6), asignaturas=asignaturas)
+def _origenes_permitidos(cfg: dict | None) -> set[str]:
+    rcfg = (cfg or {}).get("rag") or {}
+    puerto = rcfg.get("puerto_web", 5001)
+    permitidos = {
+        f"http://127.0.0.1:{puerto}",
+        f"http://localhost:{puerto}",
+        "http://127.0.0.1:5000",
+        "http://localhost:5000",
+        "http://127.0.0.1:3080",
+        "http://localhost:3080",
+    }
+    for orig in rcfg.get("cors_origenes") or []:
+        if isinstance(orig, str) and orig.strip() and orig.strip() != "*":
+            permitidos.add(orig.strip().rstrip("/"))
+    if rcfg.get("permitir_origen_file"):
+        permitidos.add("null")
+    return permitidos
+
+
+def _host_es_local(host_header: str) -> bool:
+    if not host_header:
+        return True
+    h = host_header.strip().lower()
+    if h.startswith("["):
+        h = h.split("]", 1)[0] + "]"
+    else:
+        h = h.split(":", 1)[0]
+    return h in HOSTS_LOCALES
+
+
+def _error_json(mensaje: str, codigo: str, status: int):
+    req_id = getattr(g, "request_id", None)
+    cuerpo = {"error": mensaje, "codigo": codigo}
+    if req_id:
+        cuerpo["request_id"] = req_id
+    return jsonify(cuerpo), status
+
+
+def _leer_json_body() -> tuple[dict | None, tuple | None]:
+    """Parsea el cuerpo JSON asegurando un objeto dict; si es inválido, devuelve 400 JSON."""
+    datos = request.get_json(force=True, silent=True)
+    if not isinstance(datos, dict):
+        return None, _error_json("Cuerpo JSON inválido: se esperaba un objeto.", "entrada_invalida", 400)
+    return datos, None
+
+
+def _validar_pregunta(datos: dict) -> tuple[str | None, tuple | None]:
+    cruda = datos.get("pregunta")
+    if not isinstance(cruda, str):
+        return None, _error_json("El campo 'pregunta' debe ser texto.", "entrada_invalida", 400)
+    pregunta = cruda.strip()
+    if not pregunta:
+        return None, _error_json("Pregunta vacía.", "entrada_invalida", 400)
+    if len(pregunta) > MAX_PREGUNTA_CHARS:
+        return None, _error_json(
+            f"La pregunta supera el máximo permitido ({MAX_PREGUNTA_CHARS} caracteres).",
+            "entrada_invalida", 400,
+        )
+    return pregunta, None
+
+
+def _validar_campo_modelo(datos: dict) -> tuple[str | None, tuple | None]:
+    modelo = datos.get("modelo")
+    if modelo is None or modelo == "":
+        return None, None
+    if not isinstance(modelo, str) or len(modelo) > 120:
+        return None, _error_json("El campo 'modelo' debe ser un texto válido.", "entrada_invalida", 400)
+    return modelo.strip(), None
+
+
+def _validar_campo_asignaturas(datos: dict) -> tuple[list[str] | None, tuple | None]:
+    asigs = datos.get("asignaturas")
+    if asigs is None:
+        return None, None
+    if not isinstance(asigs, list) or len(asigs) > MAX_ASIGNATURAS_PETICION or not all(isinstance(a, str) for a in asigs):
+        return None, _error_json(
+            f"El campo 'asignaturas' debe ser una lista de textos (máximo {MAX_ASIGNATURAS_PETICION}).",
+            "entrada_invalida", 400,
+        )
+    return asigs, None
+
+
+def _resolver_asignaturas(solicitadas, cfg: dict | None = None) -> set[str] | None:
+    if not solicitadas:
+        return None
+    validas_catalogo = {a["folder"] for a in asignaturas_de(cfg)}
+    validas = {a for a in solicitadas if a in validas_catalogo}
+    return validas or None
+
+
+def _resolver_modelo(modelo_solicitado: str | None, cfg: dict | None = None) -> tuple[str, str]:
+    """Devuelve (modelo_id, proveedor). El modelo LOCAL es siempre el predeterminado
+    incluso cuando hay credenciales de Azure (MEJ-08): usar nube requiere elección explícita."""
+    cfg_real = cfg if cfg is not None else _cfg
+    permitidos_locales = {m["id"] for m in modelos_locales_de(cfg_real)}
+    if modelo_solicitado == MODELO_AZURE and azure_openai.configurado():
+        return MODELO_AZURE, "azure"
+    if modelo_solicitado in permitidos_locales:
+        return modelo_solicitado, "ollama"
+    return (cfg_real["rag"]["modelo_chat"] if cfg_real else "qwen3.5:9b"), "ollama"
+
+
+def _modelos_info(cfg: dict | None = None, comprobar_ollama: bool = False) -> list[dict]:
+    """Lista de modelos locales primero (predeterminado local) y Azure al final solo
+    si está configurado. Si `comprobar_ollama` es True, añade el campo `disponible`."""
+    cfg_real = cfg if cfg is not None else _cfg
+    instalados: set[str] | None = None
+    if comprobar_ollama and cfg_real and cfg_real.get("ollama", {}).get("host"):
+        instalados = consultar_modelos_ollama(cfg_real["ollama"]["host"], timeout=1.5)
+
+    lista = []
+    for m in modelos_locales_de(cfg_real):
+        item = dict(m)
+        if instalados is not None:
+            item["disponible"] = modelo_instalado(item["id"], instalados)
+        else:
+            item["disponible"] = True
+        lista.append(item)
+
+    if azure_openai.configurado():
+        lista.append({**MODELO_AZURE_INFO, "disponible": True})
+    return lista
+
+
+def _buscar_contexto(pregunta: str, asignaturas: set[str] | None, cfg: dict, indice: Indice):
+    rcfg = cfg["rag"]
+    vector = embeber_uno(pregunta, rcfg["modelo_embeddings"], cfg["ollama"]["host"], keep_alive="30m")
+    resultados = indice.buscar(vector, top_k=rcfg.get("top_k", 6), asignaturas=asignaturas)
     if not resultados:
         return None, None
 
@@ -224,161 +239,369 @@ def _buscar_contexto(pregunta: str, asignaturas: set[str] | None = None):
     return prompt, fuentes
 
 
-@app.route("/api/chat", methods=["POST"])
-def api_chat():
-    datos, err = _leer_json_body()
-    if err:
-        return err
-    pregunta = (datos.get("pregunta") or "").strip()
-    if not pregunta:
-        return jsonify({"error": "Pregunta vacía"}), 400
+def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
+    """Fábrica de aplicación Flask (MEJ-36): permite crear instancias aisladas con
+    su propia configuración e índice sin compartir estado global."""
+    flask_app = Flask(__name__)
+    flask_app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH_BYTES
+    flask_app.config["TUTOR_CFG"] = cfg
+    flask_app.config["TUTOR_INDICE"] = indice
 
-    modelo_chat = _resolver_modelo(datos.get("modelo"))
-    asignaturas = _resolver_asignaturas(datos.get("asignaturas"))
-    try:
-        prompt, fuentes = _buscar_contexto(pregunta, asignaturas)
-    except requests.RequestException as e:
-        log.exception("Fallo buscando contexto en Ollama")
-        return jsonify({"error": f"Ollama no respondió al buscar en los apuntes: {e}"}), 502
-    if prompt is None:
-        mensaje = (
-            "No hay nada indexado en las asignaturas seleccionadas."
-            if asignaturas else
-            "Todavía no hay nada indexado. Ejecuta 'python -m rag.indexar' primero."
+    def obtener_cfg() -> dict:
+        c = flask_app.config.get("TUTOR_CFG")
+        return c if c is not None else _cfg
+
+    def obtener_indice() -> Indice:
+        i = flask_app.config.get("TUTOR_INDICE")
+        return i if i is not None else _indice
+
+    @flask_app.errorhandler(413)
+    def _payload_grande(_err):
+        return _error_json(
+            f"La petición supera el tamaño máximo ({MAX_CONTENT_LENGTH_BYTES // 1024} KB).",
+            "payload_demasiado_grande", 413,
         )
-        return jsonify({"respuesta": mensaje, "fuentes": []})
 
-    rcfg = _cfg["rag"]
-    # pensar=False: el modo "thinking" de Qwen3 no aporta nada visible aquí
-    # y puede llegar a cuadruplicar los tokens generados -- esta es la
-    # optimización de velocidad que no cuesta nada de calidad. num_ctx
-    # pequeño (no los 32768 del pipeline batch): ver comentario largo en
-    # pipeline/ollama_client.chat_text() -- con 32768 cada pregunta
-    # *distinta* pagaba 6-10s de recarga aunque el modelo ya estuviera
-    # caliente; con esto solo pasa una vez por sesión, tampoco cuesta
-    # calidad. num_predict=600 (no 350): un tope de seguridad SÍ afecta a
-    # la calidad si corta la respuesta a media frase -- 600 deja margen de
-    # sobra para una respuesta completa (~15-20s a la velocidad medida,
-    # ~90-100 tok/s) sin permitir que se enrolle indefinidamente.
-    if modelo_chat == MODELO_AZURE:
+    @flask_app.before_request
+    def _seguridad_y_traza():
+        g.request_id = uuid.uuid4().hex[:10]
+        g.t0 = time.monotonic()
+
+        if not _host_es_local(request.host):
+            return _error_json("Encabezado Host no permitido en modo local.", "origen_no_permitido", 403)
+
+        origin = request.headers.get("Origin")
+        cfg_actual = obtener_cfg()
+        if origin is not None:
+            permitidos = _origenes_permitidos(cfg_actual)
+            if origin.rstrip("/") not in permitidos:
+                return _error_json(
+                    f"Origen '{origin}' no permitido. Configura rag.cors_origenes si deseas autorizarlo.",
+                    "origen_no_permitido", 403,
+                )
+
+        if request.method == "OPTIONS" and request.path.startswith("/api/"):
+            return Response(status=204)
+
+        token_cfg = ((cfg_actual or {}).get("rag") or {}).get("token_local")
+        if token_cfg and request.method == "POST" and request.path.startswith("/api/"):
+            recibido = request.headers.get("X-Tutor-Token", "")
+            if not hmac.compare_digest(recibido, str(token_cfg)):
+                return _error_json("Falta una credencial local válida (X-Tutor-Token).", "origen_no_permitido", 403)
+        return None
+
+    @flask_app.after_request
+    def _cabeceras_respuesta(response):
+        req_id = getattr(g, "request_id", None)
+        if req_id:
+            response.headers["X-Request-ID"] = req_id
+        origin = request.headers.get("Origin")
+        if origin is not None:
+            permitidos = _origenes_permitidos(obtener_cfg())
+            if origin.rstrip("/") in permitidos:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Vary"] = "Origin"
+                response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Tutor-Token"
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        return response
+
+    @flask_app.route("/")
+    def index():
+        return render_template("chat.html.j2")
+
+    @flask_app.route("/ayuda")
+    def ayuda():
+        return render_template("ayuda.html.j2")
+
+    @flask_app.route("/api/health")
+    def api_health():
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        return jsonify({
+            "status": "ok",
+            "fragmentos": len(idx_actual.fragmentos) if idx_actual else 0,
+            "modelo_chat": cfg_actual["rag"]["modelo_chat"] if cfg_actual else None,
+        })
+
+    @flask_app.route("/api/ready")
+    def api_ready():
+        """Comprobación de preparación real (MEJ-28): índice cargado y compatible,
+        Ollama accesible y modelos configurados descargados."""
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        motivos: list[str] = []
+        rcfg = (cfg_actual or {}).get("rag") or {}
+        host = ((cfg_actual or {}).get("ollama") or {}).get("host", "")
+        modelo_emb = rcfg.get("modelo_embeddings", "")
+        modelo_chat = rcfg.get("modelo_chat", "")
+
+        fragmentos = len(idx_actual.fragmentos) if idx_actual else 0
+        if not idx_actual or fragmentos == 0:
+            motivos.append("Índice vacío: ejecuta 'python -m rag.indexar'.")
+        else:
+            motivos.extend(idx_actual.verificar_compatibilidad(
+                modelo_emb,
+                tam_chunk=rcfg.get("tam_chunk"),
+                solape_chunk=rcfg.get("solape_chunk"),
+            ))
+
+        instalados = consultar_modelos_ollama(host, timeout=1.5) if host else None
+        ollama_ok = instalados is not None
+        if not ollama_ok:
+            motivos.append(f"Ollama no responde en {host or '(sin configurar)'}.")
+        else:
+            if modelo_emb and not modelo_instalado(modelo_emb, instalados):
+                motivos.append(f"Falta el modelo de embeddings '{modelo_emb}' en Ollama.")
+            if modelo_chat and not modelo_instalado(modelo_chat, instalados):
+                motivos.append(f"Falta el modelo de chat '{modelo_chat}' en Ollama.")
+
+        listo = not motivos
+        cuerpo = {
+            "ready": listo,
+            "status": "ready" if listo else "degraded",
+            "fragmentos": fragmentos,
+            "indice_esquema": idx_actual.meta.get("esquema") if idx_actual and idx_actual.meta else None,
+            "ollama_disponible": ollama_ok,
+            "modelo_chat": modelo_chat,
+            "modelo_embeddings": modelo_emb,
+            "azure_configurado": azure_openai.configurado(),
+            "generadores": {
+                "infografia": trabajos.configurado(cfg_actual or {}, "infografia"),
+                "podcast": trabajos.configurado(cfg_actual or {}, "podcast"),
+            },
+            "motivos": motivos,
+        }
+        return jsonify(cuerpo), (200 if listo else 503)
+
+    @flask_app.route("/api/modelos")
+    def api_modelos():
+        comprobar = request.args.get("comprobar", "1") != "0"
+        return jsonify(_modelos_info(obtener_cfg(), comprobar_ollama=comprobar))
+
+    @flask_app.route("/api/asignaturas")
+    def api_asignaturas():
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        conteo: dict[str, int] = {}
+        for frag in (idx_actual.fragmentos if idx_actual else []):
+            conteo[frag.asignatura] = conteo.get(frag.asignatura, 0) + 1
+        return jsonify([
+            {"folder": a["folder"], "name": a["name"], "emoji": a["emoji"], "fragmentos": conteo.get(a["folder"], 0)}
+            for a in asignaturas_de(cfg_actual)
+        ])
+
+    @flask_app.route("/api/chat", methods=["POST"])
+    def api_chat():
+        datos, err = _leer_json_body()
+        if err:
+            return err
+        pregunta, err = _validar_pregunta(datos)
+        if err:
+            return err
+        modelo_req, err = _validar_campo_modelo(datos)
+        if err:
+            return err
+        asigs_req, err = _validar_campo_asignaturas(datos)
+        if err:
+            return err
+
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        modelo_chat, proveedor = _resolver_modelo(modelo_req, cfg_actual)
+        asignaturas = _resolver_asignaturas(asigs_req, cfg_actual)
+
+        t_busq = time.monotonic()
         try:
-            r = azure_openai.chat(_mensajes_azure(prompt), max_tokens=MAX_TOKENS_AZURE)
-            respuesta = r["choices"][0]["message"]["content"]
-        except azure_openai.AzureError as e:
-            respuesta = f"No se pudo usar gpt-4.1-mini: {e}. Elige un modelo local en el desplegable."
-        return jsonify({"respuesta": respuesta, "fuentes": fuentes, "modelo": modelo_chat})
-
-    try:
-        respuesta = chat_text(
-            prompt, modelo_chat, _cfg, system=PROMPT_SISTEMA,
-            pensar=False, num_predict=NUM_PREDICT_POR_MODELO.get(modelo_chat, NUM_PREDICT_DEFECTO),
-            keep_alive="30m", num_ctx=rcfg.get("ventana_contexto_chat", 6144),
-        )
-    except requests.RequestException as e:
-        log.exception("Fallo generando respuesta con %s", modelo_chat)
-        return jsonify({"error": f"Ollama no respondió al generar la respuesta: {e}"}), 502
-
-    return jsonify({"respuesta": respuesta, "fuentes": fuentes, "modelo": modelo_chat})
-
-
-@app.route("/api/chat_stream", methods=["POST"])
-def api_chat_stream():
-    """Como /api/chat pero en streaming: usa la vista a pantalla completa
-    para no tener que esperar a la respuesta entera. Protocolo NDJSON (una
-    línea = un objeto JSON), no SSE, porque necesitamos POST y SSE solo
-    soporta GET vía EventSource -- fetch()+ReadableStream lee esto igual de
-    bien. Líneas posibles: {"tipo":"fuentes",...}, {"tipo":"delta","texto":...}
-    (una o muchas), {"tipo":"fin","modelo":...} o {"tipo":"error","mensaje":...}."""
-    datos, err = _leer_json_body()
-    if err:
-        return err
-    pregunta = (datos.get("pregunta") or "").strip()
-    modelo_chat = _resolver_modelo(datos.get("modelo"))
-    asignaturas = _resolver_asignaturas(datos.get("asignaturas"))
-
-    def generar():
-        if not pregunta:
-            yield json.dumps({"tipo": "error", "mensaje": "Pregunta vacía"}) + "\n"
-            return
-
-        try:
-            prompt, fuentes = _buscar_contexto(pregunta, asignaturas)
+            prompt, fuentes = _buscar_contexto(pregunta, asignaturas, cfg_actual, idx_actual)
+        except IndiceError as e:
+            return _error_json(str(e), "indice_incompatible", 503)
+        except requests.Timeout as e:
+            log.warning("[%s] Timeout buscando contexto en Ollama: %s", g.request_id, e)
+            return _error_json("Tiempo de espera agotado al consultar Ollama.", "timeout_proveedor", 504)
         except requests.RequestException as e:
-            log.exception("Fallo buscando contexto en streaming")
-            yield json.dumps({"tipo": "error", "mensaje": f"Ollama no respondió al buscar en los apuntes: {e}"}) + "\n"
-            return
+            log.warning("[%s] Fallo buscando contexto en Ollama: %s", g.request_id, e)
+            return _error_json("Ollama no respondió al buscar en los apuntes.", "proveedor_no_disponible", 502)
+        t_rec_ms = round((time.monotonic() - t_busq) * 1000)
+
         if prompt is None:
             mensaje = (
                 "No hay nada indexado en las asignaturas seleccionadas."
                 if asignaturas else
                 "Todavía no hay nada indexado. Ejecuta 'python -m rag.indexar' primero."
             )
-            yield json.dumps({"tipo": "error", "mensaje": mensaje}) + "\n"
-            return
+            return jsonify({"respuesta": mensaje, "fuentes": [], "modelo": modelo_chat, "proveedor": proveedor})
 
-        yield json.dumps({"tipo": "fuentes", "fuentes": fuentes}) + "\n"
+        rcfg = cfg_actual["rag"]
+        t_gen = time.monotonic()
+        if proveedor == "azure":
+            try:
+                r = azure_openai.chat(_mensajes_azure(prompt), max_tokens=MAX_TOKENS_AZURE)
+                respuesta = r["choices"][0]["message"]["content"]
+            except azure_openai.AzureError as e:
+                respuesta = f"No se pudo usar gpt-4.1-mini: {e}. Elige un modelo local en el desplegable."
+            return jsonify({
+                "respuesta": respuesta, "fuentes": fuentes, "modelo": modelo_chat, "proveedor": proveedor,
+            })
 
-        rcfg = _cfg["rag"]
-        if modelo_chat == MODELO_AZURE:
-            trozos = azure_openai.chat_stream(_mensajes_azure(prompt), max_tokens=MAX_TOKENS_AZURE)
-        else:
-            trozos = chat_text_stream(
-                prompt, modelo_chat, _cfg, system=PROMPT_SISTEMA,
+        try:
+            respuesta = chat_text(
+                prompt, modelo_chat, cfg_actual, system=PROMPT_SISTEMA,
                 pensar=False, num_predict=NUM_PREDICT_POR_MODELO.get(modelo_chat, NUM_PREDICT_DEFECTO),
                 keep_alive="30m", num_ctx=rcfg.get("ventana_contexto_chat", 6144),
             )
+        except requests.Timeout as e:
+            log.warning("[%s] Timeout generando con %s: %s", g.request_id, modelo_chat, e)
+            return _error_json("Tiempo de espera agotado al generar la respuesta.", "timeout_proveedor", 504)
+        except requests.RequestException as e:
+            log.warning("[%s] Fallo generando con %s: %s", g.request_id, modelo_chat, e)
+            return _error_json("Ollama no respondió al generar la respuesta.", "proveedor_no_disponible", 502)
+
+        t_gen_ms = round((time.monotonic() - t_gen) * 1000)
+        log.info("[%s] /api/chat modelo=%s rec=%dms gen=%dms fuentes=%d",
+                 g.request_id, modelo_chat, t_rec_ms, t_gen_ms, len(fuentes))
+        return jsonify({
+            "respuesta": respuesta, "fuentes": fuentes, "modelo": modelo_chat, "proveedor": proveedor,
+        })
+
+    @flask_app.route("/api/chat_stream", methods=["POST"])
+    def api_chat_stream():
+        datos, err = _leer_json_body()
+        if err:
+            return err
+        pregunta, err = _validar_pregunta(datos)
+        if err:
+            return err
+        modelo_req, err = _validar_campo_modelo(datos)
+        if err:
+            return err
+        asigs_req, err = _validar_campo_asignaturas(datos)
+        if err:
+            return err
+
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        modelo_chat, proveedor = _resolver_modelo(modelo_req, cfg_actual)
+        asignaturas = _resolver_asignaturas(asigs_req, cfg_actual)
+        req_id = g.request_id
+
+        def generar():
+            try:
+                prompt, fuentes = _buscar_contexto(pregunta, asignaturas, cfg_actual, idx_actual)
+            except IndiceError as e:
+                yield json.dumps({"tipo": "error", "codigo": "indice_incompatible", "mensaje": str(e)}) + "\n"
+                return
+            except requests.Timeout:
+                yield json.dumps({"tipo": "error", "codigo": "timeout_proveedor",
+                                  "mensaje": "Tiempo de espera agotado al consultar Ollama."}) + "\n"
+                return
+            except requests.RequestException:
+                yield json.dumps({"tipo": "error", "codigo": "proveedor_no_disponible",
+                                  "mensaje": "Ollama no respondió al buscar en los apuntes."}) + "\n"
+                return
+            if prompt is None:
+                mensaje = (
+                    "No hay nada indexado en las asignaturas seleccionadas."
+                    if asignaturas else
+                    "Todavía no hay nada indexado. Ejecuta 'python -m rag.indexar' primero."
+                )
+                yield json.dumps({"tipo": "error", "codigo": "indice_vacio", "mensaje": mensaje}) + "\n"
+                return
+
+            yield json.dumps({"tipo": "fuentes", "fuentes": fuentes}) + "\n"
+
+            rcfg = cfg_actual["rag"]
+            if proveedor == "azure":
+                trozos = azure_openai.chat_stream(_mensajes_azure(prompt), max_tokens=MAX_TOKENS_AZURE)
+            else:
+                trozos = chat_text_stream(
+                    prompt, modelo_chat, cfg_actual, system=PROMPT_SISTEMA,
+                    pensar=False, num_predict=NUM_PREDICT_POR_MODELO.get(modelo_chat, NUM_PREDICT_DEFECTO),
+                    keep_alive="30m", num_ctx=rcfg.get("ventana_contexto_chat", 6144),
+                )
+            try:
+                for trozo in trozos:
+                    yield json.dumps({"tipo": "delta", "texto": trozo}) + "\n"
+            except requests.Timeout:
+                log.warning("[%s] Timeout en streaming de %s", req_id, modelo_chat)
+                yield json.dumps({"tipo": "error", "codigo": "timeout_proveedor",
+                                  "mensaje": "Tiempo de espera agotado durante la respuesta."}) + "\n"
+                return
+            except Exception as e:
+                log.exception("[%s] Fallo en streaming de %s", req_id, modelo_chat)
+                yield json.dumps({"tipo": "error", "codigo": "proveedor_no_disponible",
+                                  "mensaje": f"Error al recibir respuesta de {proveedor}."}) + "\n"
+                return
+
+            yield json.dumps({"tipo": "fin", "modelo": modelo_chat, "proveedor": proveedor}) + "\n"
+
+        return Response(stream_with_context(generar()), mimetype="application/x-ndjson")
+
+    @flask_app.route("/api/agente", methods=["POST"])
+    def api_agente():
+        datos, err = _leer_json_body()
+        if err:
+            return err
+        pregunta, err = _validar_pregunta(datos)
+        if err:
+            return err
+        modelo_req, err = _validar_campo_modelo(datos)
+        if err:
+            return err
+
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        permitidos_locales = {m["id"] for m in modelos_locales_de(cfg_actual)}
+        modelo = modelo_req if modelo_req in permitidos_locales else cfg_actual["rag"]["modelo_chat"]
+
         try:
-            for trozo in trozos:
-                yield json.dumps({"tipo": "delta", "texto": trozo}) + "\n"
-        except Exception as e:
-            log.exception("Fallo en streaming de %s", modelo_chat)
-            yield json.dumps({"tipo": "error", "mensaje": str(e)}) + "\n"
-            return
+            res = Tutor(idx_actual, cfg_actual, modelo).responder(pregunta)
+        except IndiceError as e:
+            return _error_json(str(e), "indice_incompatible", 503)
+        except requests.Timeout as e:
+            log.warning("[%s] Timeout del tutor con %s: %s", g.request_id, modelo, e)
+            return _error_json("El tutor agotó el tiempo de espera con Ollama.", "timeout_proveedor", 504)
+        except requests.RequestException as e:
+            log.warning("[%s] Fallo del tutor con %s: %s", g.request_id, modelo, e)
+            return _error_json("El tutor no pudo conectar con Ollama.", "proveedor_no_disponible", 502)
 
-        yield json.dumps({"tipo": "fin", "modelo": modelo_chat}) + "\n"
+        log.info("[%s] /api/agente modelo=%s estado=%s pasos=%d llamadas=%d dur=%.2fs",
+                 g.request_id, modelo, res.get("estado"), len(res.get("pasos", [])),
+                 res.get("presupuesto", {}).get("llamadas_modelo", 0),
+                 res.get("presupuesto", {}).get("duracion_s", 0.0))
+        return jsonify(res)
 
-    return Response(stream_with_context(generar()), mimetype="application/x-ndjson")
+    @flask_app.route("/api/herramienta", methods=["POST"])
+    def api_herramienta():
+        datos, err = _leer_json_body()
+        if err:
+            return err
+        nombre = datos.get("nombre")
+        if not isinstance(nombre, str) or not nombre.strip() or len(nombre) > 64:
+            return _error_json("El campo 'nombre' de herramienta debe ser texto no vacío.", "entrada_invalida", 400)
+        argumentos = datos.get("argumentos", {})
+        if argumentos is None:
+            argumentos = {}
+        if not isinstance(argumentos, (dict, str)):
+            return _error_json("El campo 'argumentos' debe ser un objeto JSON.", "entrada_invalida", 400)
+
+        cfg_actual, idx_actual = obtener_cfg(), obtener_indice()
+        tutor = Tutor(idx_actual, cfg_actual)
+        try:
+            resultado = tutor.ejecutar(nombre.strip(), argumentos)
+        except IndiceError as e:
+            return _error_json(str(e), "indice_incompatible", 503)
+        except requests.Timeout as e:
+            log.warning("[%s] Timeout en herramienta %s: %s", g.request_id, nombre, e)
+            return _error_json("Tiempo de espera agotado en Ollama.", "timeout_proveedor", 504)
+        except requests.RequestException as e:
+            log.warning("[%s] Fallo en herramienta %s: %s", g.request_id, nombre, e)
+            return _error_json("Ollama no respondió al ejecutar la herramienta.", "proveedor_no_disponible", 502)
+        return jsonify({"resultado": resultado, "test": tutor.test})
+
+    return flask_app
 
 
-@app.route("/api/agente", methods=["POST"])
-def api_agente():
-    """Tutor con agente (rag/agente.py): el modelo elige herramientas. Sin
-    streaming: la respuesta llega entera con las fuentes, los pasos (qué
-    herramientas usó) y el test si lo generó. Solo modelos locales."""
-    datos, err = _leer_json_body()
-    if err:
-        return err
-    pregunta = (datos.get("pregunta") or "").strip()
-    if not pregunta:
-        return jsonify({"error": "Pregunta vacía"}), 400
-    modelo = datos.get("modelo")
-    if modelo not in MODELOS_CHAT_PERMITIDOS:
-        modelo = _cfg["rag"]["modelo_chat"]
-    try:
-        return jsonify(Tutor(_indice, _cfg, modelo).responder(pregunta))
-    except requests.RequestException as e:
-        log.exception("Fallo del tutor con %s", modelo)
-        return jsonify({"error": f"El tutor no pudo responder (Ollama): {e}"}), 502
-
-
-@app.route("/api/herramienta", methods=["POST"])
-def api_herramienta():
-    """Una herramienta del tutor suelta, sin su bucle: la usa FerChatIA (Open
-    WebUI), donde el modelo del chat hace su propio tool calling. Body:
-    {"nombre": "buscar_apuntes", "argumentos": {...}} -> {"resultado", "test"}."""
-    datos = request.get_json(force=True, silent=True) or {}
-    tutor = Tutor(_indice, _cfg)
-    try:
-        resultado = tutor.ejecutar(str(datos.get("nombre", "")), datos.get("argumentos") or {})
-    except requests.RequestException as e:
-        log.exception("Fallo de la herramienta %s", datos.get("nombre"))
-        return jsonify({"error": f"Ollama no respondió: {e}"}), 502
-    return jsonify({"resultado": resultado, "test": tutor.test})
+# Instancia por defecto para compatibilidad con scripts/tests existentes
+app = create_app()
 
 
 def main():
     global _cfg, _indice
-    parser = argparse.ArgumentParser(description="Chat local sobre los apuntes de FARMACIA3")
+    parser = argparse.ArgumentParser(description="Chat local sobre los apuntes configurados")
     parser.add_argument("--config", default=CONFIG_POR_DEFECTO)
     args = parser.parse_args()
 
@@ -388,8 +611,17 @@ def main():
     log.info("Índice cargado: %d fragmentos", len(_indice.fragmentos))
     if not _indice.fragmentos:
         log.warning("El índice está vacío -- ejecuta 'python -m rag.indexar' antes de usar el chat.")
+    else:
+        motivos = _indice.verificar_compatibilidad(
+            rcfg["modelo_embeddings"],
+            tam_chunk=rcfg.get("tam_chunk"),
+            solape_chunk=rcfg.get("solape_chunk"),
+        )
+        for m in motivos:
+            log.warning("Compatibilidad del índice: %s", m)
 
-    app.run(host="127.0.0.1", port=rcfg.get("puerto_web", 5001), debug=False)
+    servidor = create_app(_cfg, _indice)
+    servidor.run(host="127.0.0.1", port=rcfg.get("puerto_web", 5001), debug=False)
 
 
 if __name__ == "__main__":

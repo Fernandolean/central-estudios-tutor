@@ -12,9 +12,9 @@ Todo se ejecuta **en local** con modelos abiertos (Ollama) y sin coste por uso. 
 
 ## Cómo se ve
 
-Capturas de la aplicación en uso diario, con los apuntes y el progreso reales del autor (15/12/2026). Este repositorio publica el tutor; el resto de la Central se muestra para dar contexto.
+Capturas de la aplicación en uso diario, con los apuntes y el progreso reales del autor (15/12/2026). Este repositorio publica e instala **el tutor**; el resto de la Central y el pipeline de vídeo viven en proyectos externos del autor y se muestran aquí como contexto (detalle completo en [docs/ALCANCE.md](docs/ALCANCE.md)).
 
-### El tutor (este repositorio)
+### El tutor *(entrega instalable — este repositorio)*
 
 | Pregunta con fuentes | Test generado | Progreso |
 |---|---|---|
@@ -22,27 +22,27 @@ Capturas de la aplicación en uso diario, con los apuntes y el progreso reales d
 
 Cada respuesta muestra qué herramienta usó (*Buscó…*, *Test…*, *consultar_progreso…*) y, debajo, los documentos y páginas de donde sale.
 
-### La Central de Estudios
+### La Central de Estudios *(entorno externo del autor — referencia visual)*
 
 | | |
 |---|---|
 | ![Portada: progreso global y próximo paso recomendado](docs/capturas/portada.png) **Portada**: progreso global y el siguiente paso recomendado. | ![Qué estudio ahora: plan del día según fechas y fallos](docs/capturas/que_estudio_ahora.png) **¿Qué estudio ahora?**: plan del día por reglas simples (fechas próximas, fallos). |
 | ![Asignatura con sus temas y avance](docs/capturas/asignatura.png) **Asignatura**: temas, material y avance de cada uno. | ![Estadísticas de estudio](docs/capturas/estadisticas.png) **Estadísticas**: recursos vistos, audios, flashcards y simulador. |
 
-### Pódcast e infografías
+### Pódcast e infografías *(contrato en este repo; generadores externos opcionales)*
 
 | | |
 |---|---|
 | ![Biblioteca de audio por asignaturas](docs/capturas/podcasts.png) **Biblioteca de audio**: 170 pódcast y narraciones por asignatura. | ![Pódcast de una asignatura](docs/capturas/podcasts_asignatura.png) **Una asignatura**: pódcast a dos voces y narraciones, con sus temas. |
 | ![Biblioteca de infografías](docs/capturas/infografias.png) **Infografías**: más de 100, filtrables por asignatura y tema. | ![Infografía abierta con su ficha y fuentes](docs/capturas/infografia_abierta.png) **Infografía abierta**: ficha de estudio, clase de origen y fuentes. |
 
-### Exámenes y repaso
+### Exámenes y repaso *(lógica Leitner incluida; interfaz web externa)*
 
 | | |
 |---|---|
 | ![Simulador de examen con nivel, racha y fallos](docs/capturas/simulador.png) **Simulador**: banco de preguntas por asignatura, fallos pendientes y racha. | ![Examen simulado generado de las clases](docs/capturas/examen_repaso.png) **Examen de repaso**: 20 preguntas de las clases grabadas; los fallos alimentan `mis_fallos`. |
 
-### Clases grabadas
+### Clases grabadas *(pipeline de vídeo externo del autor — referencia visual)*
 
 Cada vídeo de clase se transcribe (faster-whisper) y de él salen el resumen, las preguntas de repaso y la infografía.
 
@@ -88,8 +88,8 @@ flowchart LR
 ```
 
 - **Un solo módulo de herramientas** (`Tutor.ejecutar`) sirve a tres clientes: el bucle del agente, un endpoint HTTP que usa Open WebUI y el servidor MCP. Añadir una herramienta la publica en los tres.
-- **El agente** (`rag/agente.py`) hace como mucho 4 llamadas al modelo por pregunta; en la última ya no ofrece herramientas, así que tiene que contestar. Los argumentos inválidos o inventados vuelven al modelo como error, sin romper nada.
-- **RAG propio**: extracción de PDF, DOCX y PPTX (con OCR opcional), fragmentos de 1 500 caracteres con solape, embeddings `bge-m3` y búsqueda por coseno en NumPy. A esta escala (unos 9 000 fragmentos) responde en menos de 0,1 s, sin base vectorial externa.
+- **El agente** (`rag/agente.py`) tiene un presupuesto global por turno (máximo de pasos, llamadas al modelo incluidas las subllamadas de `generar_test`, herramientas, tamaño de resultado y duración) y recuperación acotada ante respuestas vacías. Los argumentos inválidos o inventados vuelven al modelo como error, sin romper nada.
+- **RAG propio e íntegro**: extracción de PDF, DOCX y PPTX (con OCR opcional), fragmentos de 1 500 caracteres con solape, embeddings `bge-m3` y búsqueda por coseno en NumPy. El índice se guarda de forma atómica por generaciones con metadatos de compatibilidad (`meta_indice.json`) e indexado incremental resistente a carpetas inaccesibles o fallos puntuales (`--dry-run` disponible). A esta escala (unos 9 000 fragmentos) responde en menos de 0,1 s, sin base vectorial externa.
 - **Trabajos largos**: la infografía y el pódcast tardan minutos, así que el agente no los espera. `rag/trabajos.py` lanza un proceso aparte que espera su turno en el candado de GPU (`flock`) y deja log y código de salida. El agente los consulta después con `estado_trabajos`. Los argumentos van como lista, nunca por una shell, así que el texto que proponga el modelo no puede inyectar órdenes. Los generadores son proyectos aparte del autor y se configuran en `config.yaml`.
 - **Seguridad frente a inyección**: los fragmentos se marcan como datos y los prompts ordenan ignorar cualquier instrucción que contengan. El corpus de evaluación incluye una página con una orden inyectada.
 
@@ -276,20 +276,23 @@ El modelo de texto y el de voz no caben a la vez en la GPU: el generador descarg
 
 ## Instalación y demo
 
-Requisitos: Python 3.12 en Linux o WSL (`pipeline/utils.py` usa `fcntl`) y [Ollama](https://ollama.com) con `bge-m3` y `qwen3.5:9b`.
+Requisitos: Python 3.12 en Linux o WSL (`pipeline/utils.py` usa `fcntl`) y [Ollama](https://ollama.com) con `bge-m3` y `qwen3.5:9b`. Ver la matriz de perfiles y capacidades en [docs/ALCANCE.md](docs/ALCANCE.md).
 
 ```bash
 ollama pull bge-m3 && ollama pull qwen3.5:9b
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e ".[dev,analisis]"                                           # o: pip install -r requirements.txt
 
-python -m rag.demo_tfm --salida datos/demo                                # 6 PDF ficticios + banco de 40 preguntas
-python -m rag.indexar --config datos/demo/config_demo.yaml --reset         # índice vectorial (segundos)
-python -m rag.agente --config datos/demo/config_demo.yaml "¿En qué medio se cultiva Bacillus ferrandensis?"
+tutor-demo --salida datos/demo                                             # 6 PDF ficticios + banco de 40 preguntas
+tutor-indexar --config datos/demo/config_demo.yaml --reset                 # índice vectorial atómico (segundos)
+tutor-diagnostico --config datos/demo/config_demo.yaml                     # comprueba Ollama, modelos e índice (--json disponible)
+tutor-preguntar --config datos/demo/config_demo.yaml "¿En qué medio se cultiva Bacillus ferrandensis?"
 # -> "agar Montalbo a 31 °C", fuente Guia_Demo_Microbiologia.pdf, pág. 1
 
-python -m rag.app --config datos/demo/config_demo.yaml                     # chat web: http://127.0.0.1:5011 («Modo tutor»)
+tutor-web --config datos/demo/config_demo.yaml                             # chat web: http://127.0.0.1:5011 («Modo tutor»)
 ```
+
+*(Todos los comandos funcionan también como módulos `python -m rag.demo_tfm`, `python -m rag.indexar`, `python -m rag.agente`, `python -m rag.app`, `python -m rag.diagnose` y `python -m rag.mcp_server`, desde cualquier directorio al pasar `--config`.)*
 
 ### Como servidor MCP
 
@@ -314,7 +317,7 @@ Ejemplo para un cliente MCP en Windows con el proyecto en WSL:
 python -m pytest -q        # sin Ollama: el modelo y los embeddings se simulan
 ```
 
-Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado, coincidencia sin tildes por asignatura), la API Flask (`/api/health`, `/api/chat`, `/api/chat_stream`, `/api/agente`, `/api/herramienta`, prompt anti-inyección y errores 400/502), la validación de tests, fallos y progreso, el lanzamiento seguro de trabajos (incluido un tema con `; rm -rf ~` o flags `--help`, que no se ejecutan), el servidor MCP, el almacén vectorial, la fragmentación y el repaso espaciado.
+Cubren el bucle del agente (presupuesto global, corte de bucles, recuperación ante respuestas vacías, no duplicación de trabajos, argumentos inventados, test cortado, coincidencia sin tildes por asignatura), la fábrica Flask y la API (`/api/health`, `/api/ready`, `/api/chat`, `/api/chat_stream`, `/api/agente`, `/api/herramienta`, CORS/Host local, validación estricta 400/413/502/503/504, elección explícita local vs. nube y prompt anti-inyección), la configuración validada con rutas portables, la persistencia atómica y compatibilidad del índice, el indexado incremental resistente a fallos (`--dry-run`), la validación de tests, fallos y progreso, el lanzamiento seguro de trabajos (incluido un tema con `; rm -rf ~` o flags `--help`, que no se ejecutan), el servidor MCP, la fragmentación y el repaso espaciado.
 
 ## Estructura
 
@@ -325,7 +328,7 @@ Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado
 | `pipeline/` | Cliente de Ollama, configuración y utilidades. |
 | `integraciones/openwebui/` | Las herramientas como *tool* de Open WebUI. |
 | `tests/` | Pruebas automáticas. |
-| `docs/` | Gráficos del README (`python docs/graficos.py` los regenera). |
+| `docs/` | Matriz de alcance (`ALCANCE.md`) y gráficos del README (`python docs/graficos.py` los regenera). |
 
 ## Límites
 
@@ -336,7 +339,7 @@ Cubren el bucle del agente (corte de bucles, argumentos inventados, test cortado
 
 ## Servicios externos
 
-Opcional: copia `.env.example` a `.env` con tus credenciales de Azure OpenAI si quieres ofrecer `gpt-4.1-mini` en el chat. Sin él, todo funciona 100 % en local.
+Opcional: copia `.env.example` a `.env` con tus credenciales de Azure OpenAI si quieres habilitar `gpt-4.1-mini` como opción explícita en el desplegable del chat. El modelo local sigue siendo el predeterminado incluso con `.env` configurado; sin él, todo funciona 100 % en local.
 
 ## Licencia
 

@@ -13,9 +13,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - name: Instalación limpia del paquete (tutor + dev + análisis)
+        run: pip install -e ".[dev,analisis]"
       # Sin Ollama: las pruebas simulan el modelo y los embeddings.
       - name: Ejecutar suite de pruebas
         run: python -m pytest -v
-      - name: Comprobar generación del corpus sintético de demo
-        run: python -m rag.demo_tfm --salida /tmp/demo_ci
+      - name: Comprobar CLI de demo y diagnóstico desde otro directorio
+        run: |
+          cd /tmp
+          tutor-demo --salida /tmp/demo_ci
+          python -c "import json, subprocess; r = subprocess.run(['tutor-diagnostico', '--config', '/tmp/demo_ci/config_demo.yaml', '--json'], capture_output=True, text=True); d = json.loads(r.stdout); assert 'comprobaciones' in d and d['fallos'] >= 1, d"
