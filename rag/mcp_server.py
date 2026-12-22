@@ -71,6 +71,11 @@ def crear_servidor(indice: Indice, cfg: dict) -> MCPServer:
         return ejecutar("consultar_progreso", asignatura=asignatura)
 
     @servidor.tool()
+    def que_estudio_ahora(tiempo_min: int = 30, asignatura: str = "") -> str:
+        """Propone un plan explicable de qué estudiar ahora según fallos vencidos, práctica pendiente y tiempo disponible."""
+        return ejecutar("que_estudio_ahora", tiempo_min=tiempo_min, asignatura=asignatura)
+
+    @servidor.tool()
     def generar_infografia(asignatura: str, tema: str) -> str:
         """Lanza en segundo plano una infografía de un tema del temario (tarda minutos)."""
         return ejecutar("generar_infografia", asignatura=asignatura, tema=tema)

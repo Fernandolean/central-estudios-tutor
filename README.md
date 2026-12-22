@@ -65,6 +65,7 @@ Un estudiante que trabaja tiene mucho material, pero disperso y en formatos dist
 | `listar_documentos` | Material indexado por asignatura. |
 | `mis_fallos` | Preguntas falladas en los exámenes de repaso que aún no domina, con la respuesta correcta y cuántas tocan hoy (repaso espaciado tipo Leitner). |
 | `consultar_progreso` | Por asignatura: clases vistas, preguntas dominadas, en repaso y sin practicar, y acierto en los últimos exámenes. |
+| `que_estudio_ahora` | Plan explicable de repaso ajustado al tiempo disponible: prioriza fallos vencidos hoy (Leitner), preguntas sin practicar y clases pendientes. |
 | `generar_infografia` | Lanza en segundo plano una infografía del tema, con fuentes y una revisión automática contra ellas. |
 | `generar_podcast` | Lanza en segundo plano un pódcast de repaso a dos voces (profesor y alumno). |
 | `estado_trabajos` | Dice si las infografías y los pódcast pedidos están en marcha, terminados o con error. |
@@ -293,9 +294,10 @@ tutor-preguntar --config datos/demo/config_demo.yaml "¿Qué me toca repasar hoy
 # -> fallo inicial de la demo en salida_demo/progreso.json
 
 tutor-web --config datos/demo/config_demo.yaml                             # chat web: http://127.0.0.1:5011 («Modo tutor»)
+tutor-respaldo exportar --config datos/demo/config_demo.yaml --salida respaldo.zip   # copia verificable del progreso (SHA-256)
 ```
 
-*(Todos los comandos funcionan también como módulos `python -m rag.demo_tfm`, `python -m rag.indexar`, `python -m rag.agente`, `python -m rag.app`, `python -m rag.diagnose` y `python -m rag.mcp_server`, desde cualquier directorio al pasar `--config`.)*
+*(Todos los comandos funcionan también como módulos `python -m rag.demo_tfm`, `python -m rag.indexar`, `python -m rag.agente`, `python -m rag.app`, `python -m rag.diagnose`, `python -m rag.respaldo` y `python -m rag.mcp_server`, desde cualquier directorio al pasar `--config`. En `rag.evaluar_tfm` se puede comparar recuperación con `--modo-busqueda vectorial|lexica|hibrida` y `--max-por-doc N`.)*
 
 ### Como servidor MCP
 
@@ -331,7 +333,7 @@ Cubren el bucle del agente (memoria conversacional, filtro explícito de asignat
 | `pipeline/` | Cliente de Ollama, configuración y utilidades. |
 | `integraciones/openwebui/` | Las herramientas como *tool* de Open WebUI. |
 | `tests/` | Pruebas automáticas. |
-| `docs/` | Matriz de alcance (`ALCANCE.md`) y gráficos del README (`python docs/graficos.py` los regenera). |
+| `docs/` | Matriz de alcance (`ALCANCE.md`), lista de publicación/licencias (`PUBLICACION.md`) y gráficos del README (`python docs/graficos.py` los regenera). |
 
 ## Límites
 
@@ -346,7 +348,7 @@ Opcional: copia `.env.example` a `.env` con tus credenciales de Azure OpenAI si 
 
 ## Licencia
 
-Código del proyecto bajo licencia [MIT](LICENSE). Los modelos de Ollama, Chatterbox y los modelos biomédicos evaluados conservan sus propias licencias y no se distribuyen en este repositorio.
+Código del proyecto bajo licencia [MIT](LICENSE). Los modelos de Ollama, Chatterbox y los modelos biomédicos evaluados conservan sus propias licencias y no se distribuyen en este repositorio (inventario detallado en [docs/PUBLICACION.md](docs/PUBLICACION.md)).
 
 ## Desarrollo
 

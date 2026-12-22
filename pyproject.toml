@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "central-estudios-tutor"
-version = "0.2.0"
+version = "0.3.0"
 description = "Tutor de estudio local con agentes (tool calling), RAG sobre apuntes y servidor MCP."
 readme = "README.md"
 license = {text = "MIT"}
@@ -43,6 +43,7 @@ tutor-web = "rag.app:main"
 tutor-preguntar = "rag.agente:main"
 tutor-mcp = "rag.mcp_server:main"
 tutor-diagnostico = "rag.diagnose:main"
+tutor-respaldo = "rag.respaldo:main"
 
 [tool.setuptools.packages.find]
 include = ["rag*", "pipeline*", "visor*"]

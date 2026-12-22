@@ -100,6 +100,17 @@ class Tools:
         argumentos = {"asignatura": asignatura} if asignatura else {}
         return (await _herramienta("consultar_progreso", argumentos))["resultado"]
 
+    async def que_estudio_ahora(self, tiempo_min: int = 30, asignatura: str = "") -> str:
+        """
+        Propone un plan explicable de qué estudiar ahora (fallos vencidos hoy, preguntas sin practicar y clases pendientes) ajustado al tiempo disponible.
+        :param tiempo_min: Minutos disponibles para estudiar (p. ej. 30).
+        :param asignatura: Asignatura opcional. Vacío para todas.
+        """
+        argumentos = {"tiempo_min": tiempo_min}
+        if asignatura:
+            argumentos["asignatura"] = asignatura
+        return (await _herramienta("que_estudio_ahora", argumentos))["resultado"]
+
     async def generar_infografia(self, asignatura: str, tema: str) -> str:
         """
         Genera en segundo plano una infografía (ficha visual con fuentes y revisión automática) de un tema del temario. Tarda unos minutos y queda en la biblioteca de infografías.

@@ -37,6 +37,8 @@ from .catalogo import (
     modelos_locales_de,
 )
 from .embeddings import embeber_uno
+from .recomendaciones import recomendar_estudio
+from .recuperacion import buscar_indice
 from .store import Indice, IndiceError, etiqueta_fuente as _etiqueta_fuente, id_documento, id_fragmento
 from .tests_tutor import corregir_test_tutor
 
@@ -264,8 +266,15 @@ def _buscar_contexto(
         ultimo_user = next((t["texto"] for t in reversed(historial) if t["rol"] == "user"), "")
         if ultimo_user:
             consulta_emb = f"{ultimo_user[:160]} — {pregunta}"
-    vector = embeber_uno(consulta_emb, rcfg["modelo_embeddings"], cfg["ollama"]["host"], keep_alive="30m")
-    resultados = indice.buscar(vector, top_k=rcfg.get("top_k", 6), asignaturas=asignaturas)
+    modo = rcfg.get("modo_busqueda", "vectorial")
+    max_por_doc = rcfg.get("max_por_doc", 0)
+    vector = None if modo == "lexica" else embeber_uno(
+        consulta_emb, rcfg["modelo_embeddings"], cfg["ollama"]["host"], keep_alive="30m"
+    )
+    resultados = buscar_indice(
+        indice, consulta_emb, vector, top_k=rcfg.get("top_k", 6),
+        asignaturas=asignaturas, modo=modo, max_por_doc=max_por_doc,
+    )
     if not resultados:
         return None, None
 
@@ -720,6 +729,26 @@ def create_app(cfg: dict | None = None, indice: Indice | None = None) -> Flask:
         except ValueError as e:
             return _error_json(str(e), "entrada_invalida", 400)
         return jsonify(resultado)
+
+    @flask_app.route("/api/recomendaciones")
+    def api_recomendaciones():
+        """Recomendaciones explicables de repaso según fallos vencidos y clases (MEJ-21)."""
+        cfg_actual = obtener_cfg() or {}
+        salida_str = (cfg_actual.get("rutas") or {}).get("salida")
+        if not salida_str:
+            return _error_json("No hay carpeta rutas.salida configurada.", "entrada_invalida", 400)
+        try:
+            tiempo = int(request.args.get("tiempo_min", "30"))
+        except ValueError:
+            return _error_json("El parámetro 'tiempo_min' debe ser un entero.", "entrada_invalida", 400)
+        asig = (request.args.get("asignatura") or "").strip() or None
+        plan = recomendar_estudio(
+            Path(salida_str),
+            tiempo_min=tiempo,
+            asignatura=asig,
+            fechas_examen=cfg_actual.get("examenes"),
+        )
+        return jsonify(plan)
 
     @flask_app.route("/api/trabajos")
     def api_trabajos():

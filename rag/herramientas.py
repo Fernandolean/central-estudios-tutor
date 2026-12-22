@@ -15,6 +15,7 @@ NOMBRES_HERRAMIENTAS: tuple[str, ...] = (
     "listar_documentos",
     "mis_fallos",
     "consultar_progreso",
+    "que_estudio_ahora",
     "generar_infografia",
     "generar_podcast",
     "estado_trabajos",
@@ -79,6 +80,20 @@ def especificaciones(asignaturas: list[str] | None = None) -> list[dict]:
                 "y sin practicar, y resultados de los últimos exámenes, por asignatura."
             ),
             "parameters": {"type": "object", "properties": {"asignatura": prop_asig}},
+        },
+        {
+            "name": "que_estudio_ahora",
+            "description": (
+                "Propone un plan explicable de qué estudiar ahora (priorizando fallos vencidos "
+                "hoy, preguntas sin practicar y clases pendientes) ajustado al tiempo disponible."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tiempo_min": {"type": "integer", "description": "Minutos disponibles para estudiar (p. ej. 30)."},
+                    "asignatura": prop_asig,
+                },
+            },
         },
         {
             "name": "generar_infografia",

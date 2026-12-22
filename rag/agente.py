@@ -34,6 +34,8 @@ from .herramientas import (
     herramientas_ollama as _herramientas,
     normalizar_argumentos,
 )
+from .recomendaciones import formatear_recomendaciones, recomendar_estudio
+from .recuperacion import buscar_indice
 from .store import Indice, etiqueta_fuente, id_documento, id_fragmento
 from .tests_tutor import guardar_test_tutor
 
@@ -74,6 +76,7 @@ PROMPT_TUTOR = (
     "- Si pregunta qué material o documentos tiene de una asignatura, usa listar_documentos.\n"
     "- Si pregunta qué ha fallado o qué le toca repasar, usa mis_fallos.\n"
     "- Si pregunta cómo lleva el estudio o qué le falta, usa consultar_progreso.\n"
+    "- Si pregunta qué estudiar ahora o pide un plan para un tiempo concreto, usa que_estudio_ahora.\n"
     "- Si pide una infografía, un esquema visual o una ficha, usa generar_infografia; si pide un "
     "audio o un pódcast, usa generar_podcast. Tardan minutos: di que se está generando y que puede "
     "preguntar por ello más tarde (estado_trabajos).\n"
@@ -210,8 +213,13 @@ class Tutor:
     def _buscar(self, consulta: str) -> list[tuple]:
         # Solo aplica filtro de asignatura si el USUARIO lo seleccionó explícitamente
         # en la interfaz (self.asignaturas_filtro); el modelo nunca puede adivinarlo.
-        resultados = self.indice.buscar(
-            self.embeber(consulta), top_k=self.top_k, asignaturas=self.asignaturas_filtro
+        rcfg = self.cfg.get("rag") or {}
+        modo = rcfg.get("modo_busqueda", "vectorial")
+        max_por_doc = rcfg.get("max_por_doc", 0)
+        vector = None if modo == "lexica" else self.embeber(consulta)
+        resultados = buscar_indice(
+            self.indice, consulta, vector, top_k=self.top_k,
+            asignaturas=self.asignaturas_filtro, modo=modo, max_por_doc=max_por_doc,
         )
         vistas = {(f["nombre"], f["pagina"]) for f in self.fuentes}
         for frag, score in resultados:
@@ -361,6 +369,19 @@ class Tutor:
             lineas.append("Todavía no ha hecho exámenes de repaso.")
         return "\n".join(lineas)
 
+    def que_estudio_ahora(self, tiempo_min: int = 30, asignatura: str | None = None) -> str:
+        salida = self._salida()
+        if not salida:
+            return "No hay registro de progreso configurado para planificar el repaso."
+        carpeta = self._carpeta(asignatura) or asignatura
+        plan = recomendar_estudio(
+            salida,
+            tiempo_min=int(tiempo_min),
+            asignatura=carpeta,
+            fechas_examen=self.cfg.get("examenes"),
+        )
+        return formatear_recomendaciones(plan)
+
     def _lanzar(self, tipo: str, asignatura: str, tema: str) -> str:
         if not trabajos.configurado(self.cfg, tipo):
             return f"{NOMBRE_TRABAJO[tipo]} no está disponible en este equipo (falta trabajos.{tipo} en config.yaml)."
@@ -399,8 +420,9 @@ class Tutor:
         self.pasos.append({"herramienta": nombre, "argumentos": argumentos})
         funciones = {"buscar_apuntes": self.buscar_apuntes, "generar_test": self.generar_test,
                      "listar_documentos": self.listar_documentos, "mis_fallos": self.mis_fallos,
-                     "consultar_progreso": self.consultar_progreso, "generar_infografia": self.generar_infografia,
-                     "generar_podcast": self.generar_podcast, "estado_trabajos": self.estado_trabajos}
+                     "consultar_progreso": self.consultar_progreso, "que_estudio_ahora": self.que_estudio_ahora,
+                     "generar_infografia": self.generar_infografia, "generar_podcast": self.generar_podcast,
+                     "estado_trabajos": self.estado_trabajos}
         if nombre not in funciones:
             return f"La herramienta {nombre} no existe. Usa: {', '.join(funciones)}."
         try:

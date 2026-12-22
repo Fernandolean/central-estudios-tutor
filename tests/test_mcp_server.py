@@ -1,6 +1,7 @@
 """Servidor MCP del tutor sin Ollama: python -m pytest tests/test_mcp_server.py (desde ~/video-pipeline)."""
 import asyncio
 
+from rag.herramientas import NOMBRES_HERRAMIENTAS
 from rag.mcp_server import _test_texto, crear_servidor
 from rag.store import Fragmento, Indice
 
@@ -23,8 +24,7 @@ def test_publica_las_herramientas_y_busca(monkeypatch):
     monkeypatch.setattr("rag.agente.embeber_uno", lambda texto, *a, **k: [1.0, 0.0])
     servidor = crear_servidor(_indice(), CFG)
     nombres = {t.name for t in asyncio.run(servidor.list_tools())}
-    assert nombres == {"buscar_apuntes", "generar_test", "listar_documentos", "mis_fallos", "consultar_progreso",
-                       "generar_infografia", "generar_podcast", "estado_trabajos"}
+    assert nombres == set(NOMBRES_HERRAMIENTAS)
     texto = _texto(asyncio.run(servidor.call_tool("buscar_apuntes", {"consulta": "velnoxán"})))
     assert "TR-7" in texto and "farma.pdf (pág. 1)" in texto
 

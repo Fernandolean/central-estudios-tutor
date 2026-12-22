@@ -36,6 +36,7 @@ from pipeline.utils import cargar_config, get_logger
 from .app import NUM_PREDICT_DEFECTO, NUM_PREDICT_POR_MODELO, PROMPT_SISTEMA, _construir_prompt
 from .embeddings import embeber, embeber_uno
 from .evaluar import CONFIG_POR_DEFECTO, DATASET_POR_DEFECTO
+from .recuperacion import MODOS_BUSQUEDA, buscar_indice
 from .store import Indice
 
 log = get_logger("rag.evaluar_tfm")
@@ -153,12 +154,19 @@ def generar(prompt: str, system: str, modelo: str, cfg: dict) -> tuple[str, str 
         return "", f"{type(e).__name__}: {e}"
 
 
-def evaluar_caso(item: dict, indice: Indice, cfg: dict, modo: str, top_k: int, modelo: str) -> dict:
+def evaluar_caso(
+    item: dict, indice: Indice, cfg: dict, modo: str, top_k: int, modelo: str,
+    modo_busqueda: str = "vectorial", max_por_doc: int = 0,
+) -> dict:
     rcfg, host = cfg["rag"], cfg["ollama"]["host"]
     refs = referencias_de(item)
     t0 = time.perf_counter()
-    vector = embeber_uno(item["pregunta"], rcfg["modelo_embeddings"], host, timeout=TIMEOUT_EMBEDDING)
-    resultados = indice.buscar(vector, top_k=top_k)
+    vector = None if modo_busqueda == "lexica" else embeber_uno(
+        item["pregunta"], rcfg["modelo_embeddings"], host, timeout=TIMEOUT_EMBEDDING
+    )
+    resultados = buscar_indice(
+        indice, item["pregunta"], vector, top_k=top_k, modo=modo_busqueda, max_por_doc=max_por_doc
+    )
     t_rec = time.perf_counter() - t0
 
     recuperados = [(f.nombre_mostrar, f.pagina) for f, _ in resultados]
@@ -261,6 +269,10 @@ def main() -> int:
     parser.add_argument("--dataset", default=DATASET_POR_DEFECTO)
     parser.add_argument("--modo", choices=["recuperacion", "rag", "sin_rag"], default="recuperacion")
     parser.add_argument("--top-k", type=int, default=None)
+    parser.add_argument("--modo-busqueda", choices=list(MODOS_BUSQUEDA), default="vectorial",
+                        help="Estrategia de recuperación: vectorial, lexica (BM25) o hibrida (RRF)")
+    parser.add_argument("--max-por-doc", type=int, default=0,
+                        help="Máximo de fragmentos por documento en top_k (0 = sin límite)")
     parser.add_argument("--modelo", default=None, help="Modelo de chat (por defecto rag.modelo_chat)")
     parser.add_argument("--conjunto", choices=["todos", "ajuste", "reservado"], default="todos")
     parser.add_argument("--prefijo-documento", metavar="CACHE_DIR", default=None,
@@ -297,13 +309,17 @@ def main() -> int:
 
     casos = []
     for n, item in enumerate(items, start=1):
-        casos.append(evaluar_caso(item, indice, cfg, args.modo, top_k, modelo))
+        casos.append(evaluar_caso(
+            item, indice, cfg, args.modo, top_k, modelo,
+            modo_busqueda=args.modo_busqueda, max_por_doc=args.max_por_doc,
+        ))
         log.info("[%d/%d] %s", n, len(items), casos[-1].get("veredicto", casos[-1].get("hit_pagina")))
 
-    etiqueta = args.etiqueta or f"{args.modo}_k{top_k}" + ("_prefijo" if args.prefijo_documento else "")
+    etiqueta = args.etiqueta or f"{args.modo}_{args.modo_busqueda}_k{top_k}" + ("_prefijo" if args.prefijo_documento else "")
     informe = {
         "meta": {"fecha": datetime.now().isoformat(timespec="seconds"), "etiqueta": etiqueta,
-                 "modo": args.modo, "top_k": top_k, "conjunto": args.conjunto,
+                 "modo": args.modo, "modo_busqueda": args.modo_busqueda, "max_por_doc": args.max_por_doc,
+                 "top_k": top_k, "conjunto": args.conjunto,
                  "modelo_chat": modelo if args.modo != "recuperacion" else None,
                  "modelo_embeddings": rcfg["modelo_embeddings"],
                  "temperatura": cfg["ollama"].get("temperatura"),
