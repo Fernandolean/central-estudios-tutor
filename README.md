@@ -10,7 +10,7 @@ Todo se ejecuta **en local** con modelos abiertos (Ollama) y sin coste por uso. 
 
 > 🎬 **Vídeo de demostración (v1, 3 min 32 s · 1080p, generado con apoyo de IA):** [Ver en GitHub](docs/video/demo_capstone.mp4) · [Descargar MP4](https://github.com/Fernandolean/central-estudios-tutor/raw/main/docs/video/demo_capstone.mp4)
 >
-> 🎞️ **Vídeo explicativo con animaciones (4 min 18 s · 1080p · subtitulado):** problema, demo real sobre el corpus ficticio, arquitectura, evaluación y límites. Borrador con voz sintética provisional (Piper, local); la demo se grabó sobre el commit `c70d273`. [Ver en GitHub](docs/video/explicacion_capstone_animada.mp4) · [Descargar MP4](https://github.com/Fernandolean/central-estudios-tutor/raw/main/docs/video/explicacion_capstone_animada.mp4)
+> 🎞️ **Vídeo explicativo con animaciones (4 min 18 s · 1080p · subtitulado):** problema, demo real sobre el corpus ficticio, arquitectura, evaluación y límites. Narrado con voz sintética (Piper, local); la demo se grabó sobre el commit `c70d273`. [Ver en GitHub](docs/video/explicacion_capstone_animada.mp4) · [Descargar MP4](https://github.com/Fernandolean/central-estudios-tutor/raw/main/docs/video/explicacion_capstone_animada.mp4)
 
 ## Cómo se ve
 
