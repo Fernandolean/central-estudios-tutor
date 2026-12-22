@@ -8,7 +8,7 @@ Tutor de estudio para un grado con mucho material, en este caso Farmacia, con se
 
 Todo se ejecuta **en local** con modelos abiertos (Ollama) y sin coste por uso. Los apuntes reales no se publican: el repositorio trae un **corpus sintético**, con fármacos y bacterias ficticios, para reproducir la demo y la evaluación.
 
-> 🎬 Vídeo de demostración: *(enlace pendiente)*
+> 🎬 **Vídeo de demostración (v1, 3 min 32 s · 1080p, generado con apoyo de IA):** [Ver en GitHub](docs/video/demo_capstone.mp4) · [Descargar MP4](https://github.com/Fernandolean/central-estudios-tutor/raw/main/docs/video/demo_capstone.mp4)
 
 ## Cómo se ve
 
