@@ -328,6 +328,46 @@ Cubren el bucle del agente (memoria conversacional, filtro explícito de asignat
 
 ## Estructura
 
+```text
+central-estudios-tutor/
+├── README.md · LICENSE · pyproject.toml · requirements.txt
+├── config.yaml              # rutas de apuntes, modelos y puertos (portable)
+├── .env.example             # credenciales opcionales de Azure OpenAI
+├── .github/workflows/
+│   └── tests.yml            # CI: pytest en cada push
+├── rag/                     # núcleo del tutor
+│   ├── extract.py           # texto de pdf/docx/pptx/txt/md/html
+│   ├── chunk.py             # fragmentos solapados
+│   ├── embeddings.py        # embeddings vía Ollama (bge-m3)
+│   ├── store.py             # índice local: matriz NumPy + metadatos JSON
+│   ├── indexar.py           # construye/actualiza el índice (incremental, --dry-run)
+│   ├── recuperacion.py      # búsqueda vectorial, BM25 e híbrida (RRF)
+│   ├── app.py               # chat web local + API Flask
+│   ├── agente.py            # bucle del agente: elige herramienta y responde
+│   ├── herramientas.py      # registro único de herramientas (nombres, esquemas, validación)
+│   ├── mcp_server.py        # las mismas herramientas como servidor MCP (stdio)
+│   ├── trabajos.py          # infografía y pódcast en segundo plano
+│   ├── tests_tutor.py       # tests generados por el tutor y su corrección
+│   ├── recomendaciones.py   # «¿qué estudio ahora?»
+│   ├── respaldo.py          # copia y restauración verificable del progreso
+│   ├── catalogo.py          # asignaturas y modelos
+│   ├── diagnose.py          # comprobación de configuración, Ollama y modelos
+│   ├── demo_tfm.py          # corpus sintético de demostración
+│   ├── evaluar*.py · analisis_tfm.py   # evaluación de recuperación, respuestas y agente
+│   └── templates/           # chat.html.j2 · ayuda.html.j2
+├── visor/                   # banco de preguntas y repaso espaciado Leitner
+│   └── datos.py · examen.py · filtros.py · repaso.py
+├── pipeline/                # cliente de Ollama/Azure, config y validación de salidas del LLM
+├── integraciones/openwebui/
+│   └── tool_apuntes.py      # las herramientas como tool de Open WebUI
+├── tests/                   # pytest (sin Ollama: modelo y embeddings simulados)
+└── docs/
+    ├── ALCANCE.md · PUBLICACION.md
+    ├── graficos.py · img/   # gráficos del README (claro/oscuro)
+    ├── capturas/            # capturas de la interfaz
+    └── video/               # vídeo de demo y vídeo explicativo
+```
+
 | Carpeta | Contenido |
 |---|---|
 | `rag/` | Extracción, fragmentación, índice, chat web, agente, servidor MCP, trabajos y evaluación. |
